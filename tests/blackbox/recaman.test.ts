@@ -31,4 +31,14 @@ describe("firstRepeat", () => {
   it("returns null when no value repeats within the window", () => {
     expect(firstRepeat(10)).toBeNull();
   });
+
+  it("finds the repeat exactly when the 25th term is included", () => {
+    expect(firstRepeat(24)).toBeNull();
+    expect(firstRepeat(25)).toBe(42);
+  });
+
+  it("rejects a negative or fractional length", () => {
+    expect(() => firstRepeat(-1)).toThrow(RangeError);
+    expect(() => firstRepeat(2.5)).toThrow(RangeError);
+  });
 });
