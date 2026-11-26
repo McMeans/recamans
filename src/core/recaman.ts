@@ -19,3 +19,13 @@ export function recaman(length: number): number[] {
   }
   return out;
 }
+
+/** The first value that appears twice in Recamán's sequence (42 for the first 100 terms), or null if none within `length` terms. */
+export function firstRepeat(length: number): number | null {
+  const seen = new Set<number>();
+  for (const value of recaman(length)) {
+    if (seen.has(value)) return value;
+    seen.add(value);
+  }
+  return null;
+}

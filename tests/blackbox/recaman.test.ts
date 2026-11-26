@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recaman } from "@/core";
+import { firstRepeat, recaman } from "@/core";
 
 describe("recaman", () => {
   it("starts 0, 1, 3, 6, 2, 7, 13, 20, 12, 21, 11", () => {
@@ -20,5 +20,15 @@ describe("recaman", () => {
   it("rejects a negative or fractional length", () => {
     expect(() => recaman(-1)).toThrow(RangeError);
     expect(() => recaman(2.5)).toThrow(RangeError);
+  });
+});
+
+describe("firstRepeat", () => {
+  it("finds 42 as the first repeated value", () => {
+    expect(firstRepeat(100)).toBe(42);
+  });
+
+  it("returns null when no value repeats within the window", () => {
+    expect(firstRepeat(10)).toBeNull();
   });
 });

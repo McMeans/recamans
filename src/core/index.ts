@@ -1,1 +1,1 @@
-export { recaman } from "./recaman";
+export { recaman, firstRepeat } from "./recaman";
