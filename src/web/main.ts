@@ -334,7 +334,8 @@ canvas.addEventListener("pointermove", (e) => {
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const prevMid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
     dragged = true;
-    zoomBy(factor, mid.x, mid.y);
+    // Two fingers on the same pixel give a factor of 0: skip the zoom, keep the pan.
+    if (factor > 0) zoomBy(factor, mid.x, mid.y);
     setView(panBy(currentView(), mid.x - prevMid.x, mid.y - prevMid.y));
     pointers.set(e.pointerId, p);
   }

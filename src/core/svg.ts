@@ -26,7 +26,7 @@ export function toSvg(length: number, options: SvgOptions = {}): string {
       throw new RangeError(`${name} contains characters not allowed in an SVG attribute: ${value}`);
     }
   }
-  if (!(strokeWidth > 0)) {
+  if (!(Number.isFinite(strokeWidth) && strokeWidth > 0)) {
     throw new RangeError(`strokeWidth must be positive, got ${strokeWidth}`);
   }
 

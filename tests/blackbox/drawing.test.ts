@@ -67,6 +67,7 @@ describe("toSvg", () => {
   it("rejects a non-positive stroke width", () => {
     expect(() => toSvg(3, { strokeWidth: 0 })).toThrow(RangeError);
     expect(() => toSvg(3, { strokeWidth: NaN })).toThrow(RangeError);
+    expect(() => toSvg(3, { strokeWidth: Infinity })).toThrow(RangeError);
   });
 
   it("rejects an invalid length the same way recaman does", () => {

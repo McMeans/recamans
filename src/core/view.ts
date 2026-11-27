@@ -22,6 +22,13 @@ export function fitView(box: { width: number; height: number }, w: number, h: nu
 
 /** Zoom by `factor` keeping the world point under screen pixel (px, py) fixed; scale stays in [min, max]. */
 export function zoomAt(view: View, factor: number, px: number, py: number, min = 0, max = Infinity): View {
+  // A zero, negative or non-finite scale would make toWorld divide by zero or flip the drawing.
+  if (!(Number.isFinite(factor) && factor > 0)) {
+    throw new RangeError(`factor must be a positive finite number, got ${factor}`);
+  }
+  if (!(Number.isFinite(view.scale) && view.scale > 0)) {
+    throw new RangeError(`view.scale must be a positive finite number, got ${view.scale}`);
+  }
   const scale = Math.min(max, Math.max(min, view.scale * factor));
   const k = scale / view.scale;
   return { scale, tx: px - (px - view.tx) * k, ty: py - (py - view.ty) * k };

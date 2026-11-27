@@ -83,6 +83,12 @@ describe("view", () => {
     expect(zoomAt(v, 0.01, 0, 0, 1, 10).scale).toBe(1);
   });
 
+  it("rejects a zoom that would make the scale zero, negative or infinite", () => {
+    const v = { scale: 2, tx: 0, ty: 0 };
+    for (const factor of [0, -1, NaN, Infinity]) expect(() => zoomAt(v, factor, 0, 0)).toThrow(RangeError);
+    expect(() => zoomAt({ scale: 0, tx: 0, ty: 0 }, 2, 0, 0)).toThrow(RangeError);
+  });
+
   it("pans by screen pixels", () => {
     expect(panBy({ scale: 2, tx: 1, ty: 2 }, 5, -3)).toEqual({ scale: 2, tx: 6, ty: -1 });
   });
