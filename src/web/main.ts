@@ -82,8 +82,20 @@ colorSelect.value = initial.color;
 if (window.innerWidth < 600) statsBox.open = false;
 
 const scheme = () => colorSelect.value as ColorScheme;
-const lineColor = () => getComputedStyle(document.documentElement).getPropertyValue("--line").trim() || EXPORT_COLOR;
-const fgColor = () => getComputedStyle(document.documentElement).getPropertyValue("--fg").trim() || "#0f172a";
+/** Theme colours, read once and refreshed when the theme changes (not on every frame). */
+let themeColors = { line: EXPORT_COLOR, fg: "#0f172a" };
+function readThemeColors(): void {
+  const style = getComputedStyle(document.documentElement);
+  themeColors = {
+    line: style.getPropertyValue("--line").trim() || EXPORT_COLOR,
+    fg: style.getPropertyValue("--fg").trim() || "#0f172a",
+  };
+}
+readThemeColors();
+function onThemeChange(): void {
+  readThemeColors();
+  render();
+}
 
 function readTerms(): number {
   return decodeSettings(`n=${encodeURIComponent(termsInput.value)}`).terms;
@@ -146,9 +158,9 @@ function render(): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const view = currentView();
-  drawArcs(ctx, view, visibleArcs(list, progress), scheme(), lineColor(), Math.max(1, dpr()));
+  drawArcs(ctx, view, visibleArcs(list, progress), scheme(), themeColors.line, Math.max(1, dpr()));
   if (hovered) {
-    ctx.strokeStyle = fgColor();
+    ctx.strokeStyle = themeColors.fg;
     ctx.lineWidth = (3 * dpr()) / view.scale;
     ctx.beginPath();
     traceArc(ctx, hovered, 1);
@@ -293,6 +305,8 @@ canvas.addEventListener(
 );
 
 canvas.addEventListener("pointerdown", (e) => {
+  // Only the primary mouse button pans; right-click keeps its context menu.
+  if (e.pointerType === "mouse" && e.button !== 0) return;
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, localPx(e));
   dragged = false;
@@ -400,7 +414,10 @@ host?.use?.("downloads").then(
 function save(filename: string, data: string | Blob, type: string, button: HTMLButtonElement): void {
   if (hostSaver) {
     hostSaver.save({ filename, data }).catch((err: { code?: string }) => {
-      if (err?.code !== "declined") button.textContent = "Download unavailable here";
+      if (err?.code === "declined") return;
+      const label = button.dataset.label ?? (button.dataset.label = button.textContent ?? "");
+      button.textContent = "Download unavailable here";
+      setTimeout(() => (button.textContent = label), 3000);
     });
     return;
   }
@@ -484,8 +501,10 @@ shareBtn.addEventListener("click", copyShareLink);
 fitBtn.addEventListener("click", fit);
 
 document.addEventListener("keydown", (e) => {
+  // Leave browser shortcuts (Ctrl/Cmd +, -, 0 zoom the page) and focused controls alone.
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
-  if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLButtonElement) return;
+  if (t instanceof Element && t.closest("input, select, button, textarea, summary, a")) return;
   const cx = canvas.width / 2;
   const cy = canvas.height / 2;
   if (e.code === "Space") {
@@ -496,8 +515,8 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "0") fit();
 });
 
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
-new MutationObserver(render).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", onThemeChange);
+new MutationObserver(onThemeChange).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 new ResizeObserver(resize).observe(canvas);
 
 legend.hidden = scheme() !== "direction";
