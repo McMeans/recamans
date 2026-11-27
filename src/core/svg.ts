@@ -28,7 +28,9 @@ const round = (x: number) => Math.round(x * 1000) / 1000;
 /** A standalone SVG document drawing the first `length` terms as alternating arcs. */
 export function toSvg(length: number, options: SvgOptions = {}): string {
   const { stroke = "#1f2937", background, strokeWidth = 1, color = "mono", look, layout = "line" } = options;
-  for (const [name, value] of [["stroke", stroke], ["background", background]] as const) {
+  const lookColors = !look ? [] : look.kind === "direction" ? [look.forward, look.backward] : look.kind === "mono" ? [look.color] : look.stops;
+  const checked: [string, string | undefined][] = [["stroke", stroke], ["background", background], ...lookColors.map((c): [string, string] => ["look", c])];
+  for (const [name, value] of checked) {
     if (value !== undefined && ATTR_UNSAFE.test(value)) {
       throw new RangeError(`${name} contains characters not allowed in an SVG attribute: ${value}`);
     }

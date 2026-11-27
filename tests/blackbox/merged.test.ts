@@ -291,4 +291,11 @@ describe("toSvg with looks and layouts", () => {
   it("falls back to the line layout when there is nothing to bend", () => {
     expect(toSvg(1, { layout: "orbit" })).toMatch(/viewBox="-1 -1.5 2 3"/);
   });
+
+  it("rejects look colours that would break out of an attribute", () => {
+    const bad = '#000"/><script>';
+    expect(() => toSvg(6, { look: { kind: "mono", color: bad } })).toThrow(RangeError);
+    expect(() => toSvg(6, { look: { kind: "direction", forward: "#111111", backward: bad } })).toThrow(RangeError);
+    expect(() => toSvg(6, { look: { kind: "gradient", stops: ["#111111", bad] } })).toThrow(RangeError);
+  });
 });
