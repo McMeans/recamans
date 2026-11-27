@@ -98,12 +98,32 @@ function setPlaying(on: boolean): void {
   }
 }
 
+// Inside a sandboxed host (the claude.ai artifact viewer) plain download links are inert;
+// the host offers a save API instead. Elsewhere `claude` is absent and we use a blob link.
+interface HostSaver {
+  save(req: { filename: string; data: string }): Promise<unknown>;
+}
+let hostSaver: HostSaver | null = null;
+const host = (window as unknown as { claude?: { use?: (name: string) => Promise<unknown> } }).claude;
+host?.use?.("downloads").then(
+  (d) => (hostSaver = (d as HostSaver | null) ?? null),
+  () => {},
+);
+
 function download(): void {
-  const blob = new Blob([toSvg(terms, { stroke: "#2563eb", background: "#ffffff" })], { type: "image/svg+xml" });
+  const filename = `recaman-${terms}.svg`;
+  const svg = toSvg(terms, { stroke: "#2563eb", background: "#ffffff" });
+  if (hostSaver) {
+    hostSaver.save({ filename, data: svg }).catch((err: { code?: string }) => {
+      if (err?.code !== "declined") downloadBtn.textContent = "Download unavailable here";
+    });
+    return;
+  }
+  const blob = new Blob([svg], { type: "image/svg+xml" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `recaman-${terms}.svg`;
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
@@ -127,6 +147,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 new ResizeObserver(resize).observe(canvas);
 
 load(readTerms());

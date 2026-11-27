@@ -19,8 +19,10 @@
         --border: #e2e8f0;
         color-scheme: light dark;
       }
+      /* Dark tokens twice: once for the OS setting, once for an explicit data-theme="dark"
+         (set by hosts such as the claude.ai viewer). data-theme="light" overrides the OS. */
       @media (prefers-color-scheme: dark) {
-        :root {
+        :root:not([data-theme="light"]) {
           --bg: #0b1020;
           --fg: #e2e8f0;
           --muted: #94a3b8;
@@ -28,7 +30,18 @@
           --on-line: #0b1020;
           --panel: #111833;
           --border: #1e293b;
+          color-scheme: dark;
         }
+      }
+      :root[data-theme="dark"] {
+        --bg: #0b1020;
+        --fg: #e2e8f0;
+        --muted: #94a3b8;
+        --line: #60a5fa;
+        --on-line: #0b1020;
+        --panel: #111833;
+        --border: #1e293b;
+        color-scheme: dark;
       }
       * { box-sizing: border-box; }
       html, body { height: 100%; margin: 0; }
