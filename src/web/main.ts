@@ -181,10 +181,24 @@ function updateStats(): void {
   }
 }
 
+let lastDpr = dpr();
 function resize(): void {
+  const oldW = canvas.width;
+  const oldH = canvas.height;
+  const oldDpr = lastDpr;
   const { width, height } = canvas.getBoundingClientRect();
-  canvas.width = Math.max(1, Math.round(width * dpr()));
-  canvas.height = Math.max(1, Math.round(height * dpr()));
+  lastDpr = dpr();
+  canvas.width = Math.max(1, Math.round(width * lastDpr));
+  canvas.height = Math.max(1, Math.round(height * lastDpr));
+  if (userView) {
+    // Keep what was at the centre of the canvas at the centre (window resize, phone rotation),
+    // and keep the same on-screen size if the pixel ratio changed (moving between displays).
+    const centre = toWorld(userView, oldW / 2, oldH / 2);
+    const scale = userView.scale * (lastDpr / oldDpr);
+    userView = { scale, tx: canvas.width / 2 - centre.x * scale, ty: canvas.height / 2 - centre.y * scale };
+    hovered = undefined;
+    tooltip.hidden = true;
+  }
   render();
 }
 
