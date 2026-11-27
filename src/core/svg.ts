@@ -1,8 +1,15 @@
 import { arcs, extent, type Arc } from "./arcs";
 import { groupByColor, type ColorScheme } from "./color";
+import { groupByLook, type Look } from "./look";
+import { orbitCurve } from "./orbit";
 import { recaman } from "./recaman";
+import type { ViewMode } from "./settings";
 
 export interface SvgOptions {
+  /** Colour arcs with a look. Takes precedence over `color` and `stroke`. */
+  look?: Look;
+  /** Draw on the number line (default) or bent into the orbit circle. */
+  layout?: ViewMode;
   /** Stroke colour for the "mono" scheme (any CSS colour). Default "#1f2937". */
   stroke?: string;
   /** How arcs are coloured. Default "mono". */
@@ -20,7 +27,7 @@ const round = (x: number) => Math.round(x * 1000) / 1000;
 
 /** A standalone SVG document drawing the first `length` terms as alternating arcs. */
 export function toSvg(length: number, options: SvgOptions = {}): string {
-  const { stroke = "#1f2937", background, strokeWidth = 1, color = "mono" } = options;
+  const { stroke = "#1f2937", background, strokeWidth = 1, color = "mono", look, layout = "line" } = options;
   for (const [name, value] of [["stroke", stroke], ["background", background]] as const) {
     if (value !== undefined && ATTR_UNSAFE.test(value)) {
       throw new RangeError(`${name} contains characters not allowed in an SVG attribute: ${value}`);
@@ -31,7 +38,10 @@ export function toSvg(length: number, options: SvgOptions = {}): string {
   }
 
   const list = arcs(recaman(length));
-  const { width, height } = extent(list);
+  const box = extent(list);
+  const orbit = layout === "orbit" && box.width > 0;
+  // The orbit circle has diameter equal to the largest value, so its box is square.
+  const { width, height } = orbit ? { width: box.width, height: box.width } : box;
   // Pad so strokes at the edges aren't clipped; keep a non-zero box for 0–1 terms.
   const pad = round(Math.max(1, width * 0.02));
   const vbW = round(width + 2 * pad);
@@ -45,6 +55,10 @@ export function toSvg(length: number, options: SvgOptions = {}): string {
   const arcPath = (group: readonly { arc: Arc }[]) =>
     group
       .map(({ arc: a }) => {
+        if (orbit) {
+          const { start: s, control: c, end: e } = orbitCurve(a, box.width);
+          return `M${round(s.x)} ${round(s.y)}Q${round(c.x)} ${round(c.y)} ${round(e.x)} ${round(e.y)}`;
+        }
         // Sweep 1 is clockwise in SVG's y-down space: left-to-right clockwise goes over the top.
         const sweep = a.above === a.from < a.to ? 1 : 0;
         return `M${a.from} 0A${a.radius} ${a.radius} 0 0 ${sweep} ${a.to} 0`;
@@ -52,7 +66,8 @@ export function toSvg(length: number, options: SvgOptions = {}): string {
       .join("");
 
   const bg = background === undefined ? "" : `<rect x="${-pad}" y="${top}" width="${vbW}" height="${vbH}" fill="${background}"/>`;
-  const groups = groupByColor(list.map((arc) => ({ arc })), list.length, color, stroke);
+  const items = list.map((arc) => ({ arc }));
+  const groups = look ? groupByLook(items, list.length, look) : groupByColor(items, list.length, color, stroke);
   const paths = [...groups]
     .map(
       ([c, group]) =>

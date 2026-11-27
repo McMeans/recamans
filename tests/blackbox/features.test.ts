@@ -151,15 +151,34 @@ describe("prefixStats", () => {
 });
 
 describe("settings", () => {
-  it("round-trips through a query string", () => {
-    const s = { terms: 500, speed: 80, color: "gradient" } as const;
-    expect(encodeSettings(s)).toBe("n=500&speed=80&color=gradient");
+  it("round-trips through a query string, leaving defaults out", () => {
+    const s = { ...DEFAULT_SETTINGS, terms: 500, speed: 80, look: "spectrum" } as const;
+    expect(encodeSettings(s)).toBe("n=500&speed=80&look=spectrum");
     expect(decodeSettings("?" + encodeSettings(s))).toEqual(s);
+  });
+
+  it("carries the view, a stop goal and custom colours", () => {
+    const s = { ...DEFAULT_SETTINGS, look: "custom", view: "orbit", stop: 19, custom: { forward: "#112233", backward: "#aabbcc" } } as const;
+    expect(encodeSettings(s)).toBe("n=1400&speed=9&look=custom&view=orbit&stop=19&fwd=112233&back=aabbcc");
+    expect(decodeSettings(encodeSettings(s))).toEqual(s);
   });
 
   it("falls back to defaults for missing or invalid values", () => {
     expect(decodeSettings("")).toEqual(DEFAULT_SETTINGS);
-    expect(decodeSettings("n=abc&speed=&color=plaid")).toEqual(DEFAULT_SETTINGS);
+    expect(decodeSettings("n=abc&speed=&look=plaid&view=cube&stop=x&fwd=zzz&back=12")).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("still reads older links that named a colour scheme", () => {
+    expect(decodeSettings("color=gradient").look).toBe("spectrum");
+    expect(decodeSettings("color=mono").look).toBe("ink");
+    expect(decodeSettings("color=direction").look).toBe("classic");
+    expect(decodeSettings("color=mono&look=tide").look).toBe("tide");
+  });
+
+  it("clamps a stop goal into range", () => {
+    expect(decodeSettings("stop=0").stop).toBe(1);
+    expect(decodeSettings("stop=5000000").stop).toBe(100_000);
+    expect(decodeSettings("stop=").stop).toBeNull();
   });
 
   it("clamps and rounds out-of-range numbers", () => {
