@@ -72,7 +72,7 @@ const looksEl = $("looks");
 const customRow = $("custom-row");
 const customFwd = $<HTMLInputElement>("custom-fwd");
 const customBack = $<HTMLInputElement>("custom-back");
-const contrastOut = $<HTMLOutputElement>("contrast");
+const contrastWarn = $("contrast");
 const speedInput = $<HTMLInputElement>("speed");
 const speedOut = $<HTMLOutputElement>("speed-out");
 const learnPanel = $("learn");
@@ -587,7 +587,11 @@ tuneBtn.addEventListener("click", () => toggle(tune));
 gapBtn.addEventListener("click", () => toggle(gapCard));
 saveBtn.addEventListener("click", () => {
   toggle(saveCard);
-  requestAnimationFrame(drawPreview);
+  if (saveCard.hidden) return;
+  // Start from what is on screen; changes here only affect the saved file.
+  saveLook = look;
+  if (saveBg === "none") saveBgColor = colors.bg;
+  requestAnimationFrame(syncSaveCard);
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -667,21 +671,22 @@ $("view-opts").addEventListener("click", (e) => {
 });
 
 const LOOK_LABELS: Record<LookName, string> = { classic: "Classic", spectrum: "Spectrum", ink: "Ink", ember: "Ember", tide: "Tide", custom: "Custom" };
-for (const name of LOOK_NAMES) {
+function lookButton(name: LookName, onPick: () => void): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.setAttribute("role", "radio");
   b.dataset.look = name;
   b.title = LOOK_LABELS[name];
   b.setAttribute("aria-label", LOOK_LABELS[name]);
-  b.addEventListener("click", () => setLook(name));
-  looksEl.append(b);
+  b.addEventListener("click", onPick);
+  return b;
 }
-function paintLooks(): void {
-  for (const b of looksEl.querySelectorAll<HTMLButtonElement>("button")) {
+/** Fill each look swatch in `group` with that look's colours for `t`, and mark `selected`. */
+function paintLookButtons(group: HTMLElement, selected: LookName, t: Theme): void {
+  for (const b of group.querySelectorAll<HTMLButtonElement>("button")) {
     const name = b.dataset.look as LookName;
-    b.setAttribute("aria-checked", String(name === look));
-    const lk = lookFor(name, theme, custom);
+    b.setAttribute("aria-checked", String(name === selected));
+    const lk = lookFor(name, t, custom);
     b.style.background =
       name === "custom"
         ? "conic-gradient(#ff3d3d, #ffd23d, #3ddc84, #3db8ff, #8a5cff, #ff3da8, #ff3d3d)"
@@ -691,12 +696,21 @@ function paintLooks(): void {
             ? `linear-gradient(135deg, ${lk.stops.join(", ")})`
             : lk.color;
   }
+}
+for (const name of LOOK_NAMES) looksEl.append(lookButton(name, () => setLook(name)));
+function paintLooks(): void {
+  paintLookButtons(looksEl, look, theme);
   customRow.hidden = look !== "custom";
-  const a = contrastRatio(custom.forward, colors.bg);
-  const b = contrastRatio(custom.backward, colors.bg);
-  const low = Math.min(a, b) < 3;
-  contrastOut.textContent = `${a.toFixed(1)}:1 · ${b.toFixed(1)}:1${low ? ", low on this paper" : ""}`;
-  contrastOut.classList.toggle("warn", low);
+  setPick(customFwd, custom.forward);
+  setPick(customBack, custom.backward);
+  contrastWarn.hidden = !isLowContrast([custom.forward, custom.backward], colors.bg);
+}
+/** Below 3:1 (WCAG's floor for graphics) a line is hard to pick out from its background. */
+const isLowContrast = (inks: readonly string[], bg: string) => inks.some((c) => contrastRatio(c, bg) < 3);
+/** Show a picker's colour in its swatch and keep the input in step. */
+function setPick(input: HTMLInputElement, color: string): void {
+  input.value = color;
+  input.parentElement?.style.setProperty("--c", color);
 }
 function setLook(name: LookName): void {
   look = name;
@@ -740,15 +754,73 @@ $("sound-opts").addEventListener("click", (e) => {
 
 // ---- Save and share ------------------------------------------------------------------------
 
-let saveBg: "none" | "paper" = "none";
+/** What the saved image looks like; starts from what is on screen each time Save opens. */
+let saveLook: LookName = look;
+let saveWeight: keyof typeof WEIGHTS = "regular";
+let saveBg: "none" | "solid" = "none";
+let saveBgColor = colors.bg;
 let saveSize = 2400;
+const WEIGHTS = { thin: 0.6, regular: 1, bold: 1.8 } as const;
+const saveLooks = $("save-looks");
+const saveFwd = $<HTMLInputElement>("save-fwd");
+const saveBack = $<HTMLInputElement>("save-back");
+const bgColor = $<HTMLInputElement>("bg-color");
+const saveContrast = $("save-contrast");
+const bgHex = $("bg-hex");
+
+/** Palette variant for the saved image: follows a solid background's lightness, else the page theme. */
+function saveTheme(): Theme {
+  if (saveBg === "none") return theme;
+  return contrastRatio(saveBgColor, "#000000") >= contrastRatio(saveBgColor, "#ffffff") ? "light" : "dark";
+}
+const saveLookDef = (): Look => lookFor(saveLook, saveTheme(), custom);
+
+function syncSaveCard(): void {
+  paintLookButtons(saveLooks, saveLook, saveTheme());
+  $("save-custom-row").hidden = saveLook !== "custom";
+  setPick(saveFwd, custom.forward);
+  setPick(saveBack, custom.backward);
+  $("bg-color-row").hidden = saveBg !== "solid";
+  setPick(bgColor, saveBgColor);
+  bgHex.textContent = saveBgColor.toUpperCase();
+  preview.className = `preview ${saveBg}`;
+  preview.style.setProperty("--save-bg", saveBgColor);
+  const lk = saveLookDef();
+  const inks = lk.kind === "direction" ? [lk.forward, lk.backward] : lk.kind === "mono" ? [lk.color] : lk.stops;
+  saveContrast.hidden = saveBg !== "solid" || !isLowContrast(inks, saveBgColor);
+  drawPreview();
+}
+
+for (const name of LOOK_NAMES) saveLooks.append(lookButton(name, () => {
+  saveLook = name;
+  syncSaveCard();
+}));
+$("weight-opts").addEventListener("click", (e) => {
+  const b = (e.target as Element).closest<HTMLButtonElement>("button");
+  if (!b) return;
+  saveWeight = (b.dataset.v as keyof typeof WEIGHTS) ?? "regular";
+  setPressed($("weight-opts"), saveWeight);
+  drawPreview();
+});
 $("bg-opts").addEventListener("click", (e) => {
   const b = (e.target as Element).closest<HTMLButtonElement>("button");
   if (!b) return;
-  saveBg = b.dataset.v === "paper" ? "paper" : "none";
+  saveBg = b.dataset.v === "solid" ? "solid" : "none";
   setPressed($("bg-opts"), saveBg);
-  preview.className = `preview ${saveBg}`;
+  syncSaveCard();
 });
+bgColor.addEventListener("input", () => {
+  saveBgColor = bgColor.value.toLowerCase();
+  syncSaveCard();
+});
+for (const [input, keyName] of [[saveFwd, "forward"], [saveBack, "backward"]] as const) {
+  input.addEventListener("input", () => {
+    custom = { ...custom, [keyName]: input.value.toLowerCase() };
+    paintLooks();
+    invalidateBake();
+    syncSaveCard();
+  });
+}
 $("size-opts").addEventListener("click", (e) => {
   const b = (e.target as Element).closest<HTMLButtonElement>("button");
   if (!b) return;
@@ -770,7 +842,7 @@ function drawClean(c: CanvasRenderingContext2D, w: number, h: number, linePx: nu
     c.fillRect(0, 0, w, h);
   }
   const v = fitView(orbit ? { width: maxValue, height: maxValue } : box, w, h, pad);
-  drawArcs(c, v, list.slice(0, whole).map((arc) => ({ arc, fraction: 1 })), currentLook(), linePx, orbit ? 1 : 0, maxValue);
+  drawArcs(c, v, list.slice(0, whole).map((arc) => ({ arc, fraction: 1 })), saveLookDef(), linePx * WEIGHTS[saveWeight], orbit ? 1 : 0, maxValue);
 }
 
 function drawPreview(): void {
@@ -821,7 +893,7 @@ $("save-png").addEventListener("click", () => {
   const off = document.createElement("canvas");
   off.width = width;
   off.height = height;
-  drawClean(off.getContext("2d")!, width, height, Math.max(1, width / 1200), saveBg === "paper" ? colors.bg : undefined);
+  drawClean(off.getContext("2d")!, width, height, Math.max(1, width / 1200), saveBg === "solid" ? saveBgColor : undefined);
   off.toBlob((blob) => {
     if (blob) save(`${fileBase()}.png`, blob, "image/png");
   }, "image/png");
@@ -829,7 +901,7 @@ $("save-png").addEventListener("click", () => {
 
 $("save-svg").addEventListener("click", () => {
   const whole = Math.max(1, Math.floor(progress));
-  const svg = toSvg(whole + 1, { look: currentLook(), layout: view, background: saveBg === "paper" ? colors.bg : undefined, strokeWidth: 1.2 });
+  const svg = toSvg(whole + 1, { look: saveLookDef(), layout: view, background: saveBg === "solid" ? saveBgColor : undefined, strokeWidth: 1.2 * WEIGHTS[saveWeight] });
   save(`${fileBase()}.svg`, svg, "image/svg+xml");
 });
 
@@ -840,10 +912,6 @@ function shareLink(): string {
 shareBtn.addEventListener("click", () => {
   const url = shareLink();
   history.replaceState(null, "", url);
-  if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
-    navigator.share({ title: "Recamán's sequence", url }).catch(() => {});
-    return;
-  }
   try {
     navigator.clipboard.writeText(url).then(
       () => toast("Link copied"),
@@ -1127,7 +1195,7 @@ function onThemeChange(): void {
   readTheme();
   paintLooks();
   invalidateBake();
-  drawPreview();
+  if (!saveCard.hidden) syncSaveCard();
 }
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", onThemeChange);
 new MutationObserver(onThemeChange).observe(document.documentElement, { attributeFilter: ["data-theme"] });

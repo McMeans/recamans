@@ -99,13 +99,16 @@
       .link { justify-self: start; background: none; border: 0; padding: 0; min-height: 32px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
       .preview { position: relative; height: 140px; border: 1.5px solid var(--ink); border-radius: 6px; overflow: hidden; }
       .preview.none { background: repeating-conic-gradient(color-mix(in srgb, var(--ink) 10%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
-      .preview.paper { background: var(--bg); }
+      .preview.solid { background: var(--save-bg, var(--bg)); }
+      #save-card { max-height: calc(100% - 90px); overflow: auto; scrollbar-color: var(--line) transparent; }
+      #save-card .looks button { width: 26px; height: 26px; }
+      #save-card .looks { gap: 6px; flex-wrap: nowrap; }
       .preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
       .pair { display: flex; gap: 8px; }
       .pair .btn { flex: 1; }
       #gap-card { top: auto; bottom: calc(196px + env(safe-area-inset-bottom)); }
 
-      .row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 36px; }
+      .row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 36px; }
       .row > span:first-child { color: var(--mut); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
       .opts { display: flex; gap: 6px; flex-wrap: wrap; }
       .opts button { min-height: 36px; padding: 0 10px; border: 1.5px solid var(--ink); background: var(--bg); border-radius: 8px; font-weight: 600; }
@@ -115,11 +118,20 @@
       .looks button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
       .speed { display: flex; align-items: center; gap: 8px; }
       .speed input { flex: 1; min-width: 0; accent-color: var(--hot); margin: 0; min-height: 30px; }
-      .custom { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-      .custom label { display: flex; gap: 6px; align-items: center; color: var(--mut); }
-      .custom input { width: 40px; height: 32px; padding: 2px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--bg); }
-      .custom output { color: var(--mut); font-size: 11px; }
-      .custom output.warn { color: var(--warn); }
+      /* Colour pickers: same chip as the option buttons, with a round swatch like the looks. */
+      .custom { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .pick {
+        position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 10px 0 6px;
+        border: 1.5px solid var(--ink); background: var(--bg); border-radius: 8px; font-weight: 600; cursor: pointer;
+      }
+      .pick:hover { background: color-mix(in srgb, var(--bg) 88%, var(--ink)); }
+      .pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+      .pick:has(input:focus-visible) { outline: 2px solid var(--hot); outline-offset: 2px; }
+      .pick .dot { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--c, transparent); }
+      .caution {
+        flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: max-content; max-width: 100%;
+        margin: 0; padding: 3px 8px; border-radius: 4px; background: var(--hl); color: var(--on-hl); font-size: 11px; font-weight: 600;
+      }
 
       .sheet {
         position: absolute; z-index: 5; left: 12px; right: 12px; bottom: calc(126px + env(safe-area-inset-bottom));
@@ -238,8 +250,8 @@
         <button id="save-btn" class="chip ic" type="button" aria-expanded="false" aria-controls="save-card" aria-label="Save image" title="Save image">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11" /><path d="m7.5 9.5 4.5 4.5 4.5-4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" /></svg>
         </button>
-        <button id="share-btn" class="chip ic" type="button" aria-label="Copy share link" title="Copy share link">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3" /><path d="m7.5 7.5 4.5-4.5 4.5 4.5" /><path d="M6 11H5v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8h-1" /></svg>
+        <button id="share-btn" class="chip ic" type="button" aria-label="Copy link to this picture" title="Copy link">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" /><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" /></svg>
         </button>
       </div>
 
@@ -256,13 +268,23 @@
       <section id="save-card" class="card right" aria-labelledby="save-q" hidden>
         <h2 id="save-q">Save the shape</h2>
         <div id="preview" class="preview none"><canvas id="preview-canvas" role="img" aria-label="Preview of the saved image"></canvas></div>
-        <div class="row"><span>Back</span><div class="opts" id="bg-opts"><button type="button" aria-pressed="true" data-v="none">None</button><button type="button" aria-pressed="false" data-v="paper">Paper</button></div></div>
+        <div class="row"><span>Lines</span><div class="looks" id="save-looks" role="radiogroup" aria-label="Line colours"></div></div>
+        <div class="row" id="save-custom-row" hidden><span>Colours</span><div class="custom">
+          <label class="pick"><input id="save-fwd" type="color" aria-label="Forward colour" /><span class="dot" aria-hidden="true"></span>Forward</label>
+          <label class="pick"><input id="save-back" type="color" aria-label="Backward colour" /><span class="dot" aria-hidden="true"></span>Back</label>
+        </div></div>
+        <div class="row"><span>Weight</span><div class="opts" id="weight-opts"><button type="button" aria-pressed="false" data-v="thin">Thin</button><button type="button" aria-pressed="true" data-v="regular">Regular</button><button type="button" aria-pressed="false" data-v="bold">Bold</button></div></div>
+        <div class="row"><span>Background</span><div class="opts" id="bg-opts"><button type="button" aria-pressed="true" data-v="none">Transparent</button><button type="button" aria-pressed="false" data-v="solid">Solid</button></div></div>
+        <div class="row" id="bg-color-row" hidden><span>Colour</span><div class="custom">
+          <label class="pick"><input id="bg-color" type="color" aria-label="Background colour" /><span class="dot" aria-hidden="true"></span><span id="bg-hex"></span></label>
+          <p id="save-contrast" class="caution" role="status" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3Z" /><path d="M12 10v5" /><path d="M12 18.2v.1" /></svg>Low contrast</p>
+        </div></div>
         <div class="row"><span>Size</span><div class="opts" id="size-opts"><button type="button" aria-pressed="false" data-v="1200">1200</button><button type="button" aria-pressed="true" data-v="2400">2400</button><button type="button" aria-pressed="false" data-v="4800">4800</button></div></div>
         <div class="pair">
-          <button id="save-png" class="btn pri" type="button">PNG</button>
-          <button id="save-svg" class="btn" type="button">SVG</button>
+          <button id="save-png" class="btn" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11" /><path d="m7.5 9.5 4.5 4.5 4.5-4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" /></svg>PNG</button>
+          <button id="save-svg" class="btn" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11" /><path d="m7.5 9.5 4.5 4.5 4.5-4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" /></svg>SVG</button>
         </div>
-        <p class="hint">Only the arcs, in your colours. No grid, axis, labels or highlights.</p>
+        <p class="hint">Only the arcs. No grid, axis, labels or highlights.</p>
       </section>
 
       <section id="gap-card" class="card" aria-label="Smallest unvisited number" hidden>
@@ -276,10 +298,10 @@
       <section id="tune" class="sheet" aria-label="Tune" hidden>
         <div class="row"><span>View</span><div class="opts" id="view-opts"><button type="button" aria-pressed="true" data-v="line">Line</button><button type="button" aria-pressed="false" data-v="orbit">Orbit</button></div></div>
         <div class="row"><span>Look</span><div class="looks" id="looks" role="radiogroup" aria-label="Look"></div></div>
-        <div class="row" id="custom-row" hidden><span>Pick</span><div class="custom">
-          <label>Fwd <input id="custom-fwd" type="color" aria-label="Forward colour" /></label>
-          <label>Back <input id="custom-back" type="color" aria-label="Backward colour" /></label>
-          <output id="contrast"></output>
+        <div class="row" id="custom-row" hidden><span>Colours</span><div class="custom">
+          <label class="pick"><input id="custom-fwd" type="color" aria-label="Forward colour" /><span class="dot" aria-hidden="true"></span>Forward</label>
+          <label class="pick"><input id="custom-back" type="color" aria-label="Backward colour" /><span class="dot" aria-hidden="true"></span>Back</label>
+          <p id="contrast" class="caution" role="status" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3Z" /><path d="M12 10v5" /><path d="M12 18.2v.1" /></svg>Low contrast</p>
         </div></div>
         <div class="row"><span>Speed</span><label class="speed"><input id="speed" type="range" min="2" max="60" step="1" aria-label="Wander speed, arcs per second" /><output id="speed-out"></output></label></div>
         <div class="row"><span>Sound</span><div class="opts" id="sound-opts"><button type="button" aria-pressed="true" data-v="off">Off</button><button type="button" aria-pressed="false" data-v="pentatonic">Pentatonic</button><button type="button" aria-pressed="false" data-v="chromatic">Raw</button></div></div>
