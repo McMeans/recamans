@@ -1,78 +1,203 @@
-import { advance, arcs, extent, recaman, toSvg, visibleArcs, type Arc } from "@/core";
+import {
+  advance,
+  arcs,
+  decodeSettings,
+  encodeSettings,
+  extent,
+  fitView,
+  groupByColor,
+  noteFrequency,
+  panBy,
+  pickArc,
+  prefixStats,
+  recaman,
+  SPEED_RANGE,
+  TERMS_RANGE,
+  toSvg,
+  toWorld,
+  visibleArcs,
+  zoomAt,
+  type Arc,
+  type ColorScheme,
+  type Stats,
+  type View,
+  type VisibleArc,
+} from "@/core";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const stage = $<HTMLElement>("stage");
 const canvas = $<HTMLCanvasElement>("canvas");
 const playBtn = $<HTMLButtonElement>("play");
 const restartBtn = $<HTMLButtonElement>("restart");
-const downloadBtn = $<HTMLButtonElement>("download");
 const termsInput = $<HTMLInputElement>("terms");
 const speedInput = $<HTMLInputElement>("speed");
 const speedOut = $<HTMLOutputElement>("speed-out");
+const colorSelect = $<HTMLSelectElement>("color");
+const soundBtn = $<HTMLButtonElement>("sound");
+const svgBtn = $<HTMLButtonElement>("download");
+const pngBtn = $<HTMLButtonElement>("download-png");
+const pngSize = $<HTMLSelectElement>("png-size");
+const shareBtn = $<HTMLButtonElement>("share");
+const shareUrl = $<HTMLInputElement>("share-url");
+const fitBtn = $<HTMLButtonElement>("fit");
+const hint = $<HTMLElement>("hint");
+const tooltip = $<HTMLElement>("tooltip");
+const statsBox = $<HTMLDetailsElement>("stats");
+const legend = $<HTMLElement>("legend");
 const status = $<HTMLOutputElement>("status");
+const statEls = {
+  backward: $("st-back"),
+  forward: $("st-fwd"),
+  largest: $("st-largest"),
+  smallestMissing: $("st-missing"),
+  repeats: $("st-repeats"),
+};
 const ctx = canvas.getContext("2d")!;
 
-const MIN_TERMS = 2;
-const MAX_TERMS = 10_000;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const EXPORT_COLOR = "#2563eb";
+const dpr = () => window.devicePixelRatio || 1;
 
+// ---- State -------------------------------------------------------------------------------
+
+const initial = decodeSettings(location.search);
 let terms = 0;
 let list: Arc[] = [];
+let stats: Stats[] = [];
 let progress = 0;
 let playing = false;
 let lastTime = 0;
 let frame = 0;
+/** null = fit the whole drawing; set once the viewer zooms or pans. */
+let userView: View | null = null;
+let hovered: Arc | undefined;
+
+termsInput.min = String(TERMS_RANGE.min);
+termsInput.max = String(TERMS_RANGE.max);
+speedInput.min = String(SPEED_RANGE.min);
+speedInput.max = String(SPEED_RANGE.max);
+speedInput.value = String(initial.speed);
+speedOut.value = `${initial.speed} / s`;
+colorSelect.value = initial.color;
+if (window.innerWidth < 600) statsBox.open = false;
+
+const scheme = () => colorSelect.value as ColorScheme;
+const lineColor = () => getComputedStyle(document.documentElement).getPropertyValue("--line").trim() || EXPORT_COLOR;
+const fgColor = () => getComputedStyle(document.documentElement).getPropertyValue("--fg").trim() || "#0f172a";
 
 function readTerms(): number {
-  const n = Math.round(Number(termsInput.value));
-  return Number.isFinite(n) ? Math.min(MAX_TERMS, Math.max(MIN_TERMS, n)) : 120;
+  return decodeSettings(`n=${encodeURIComponent(termsInput.value)}`).terms;
 }
 
 function load(n: number): void {
   terms = n;
   termsInput.value = String(n);
-  list = arcs(recaman(n));
+  const seq = recaman(n);
+  list = arcs(seq);
+  stats = prefixStats(seq);
   progress = reducedMotion ? list.length : 0;
+  lastNoted = Math.floor(progress);
+  userView = null;
+  hideTooltip();
   render();
 }
 
-function resize(): void {
-  const dpr = window.devicePixelRatio || 1;
-  const { width, height } = canvas.getBoundingClientRect();
-  canvas.width = Math.max(1, Math.round(width * dpr));
-  canvas.height = Math.max(1, Math.round(height * dpr));
-  render();
+// ---- Drawing -----------------------------------------------------------------------------
+
+function fittedView(w: number, h: number): View {
+  return fitView(extent(list), w, h, 16 * dpr());
+}
+
+function currentView(): View {
+  return userView ?? fittedView(canvas.width, canvas.height);
+}
+
+/** Stroke `items` in `view`, one path per colour. `linePx` is the stroke width in device pixels. */
+function drawArcs(
+  c: CanvasRenderingContext2D,
+  view: View,
+  items: readonly VisibleArc[],
+  colors: ColorScheme,
+  mono: string,
+  linePx: number,
+): void {
+  c.setTransform(view.scale, 0, 0, view.scale, view.tx, view.ty);
+  c.lineWidth = linePx / view.scale;
+  c.lineCap = "round";
+  for (const [color, group] of groupByColor(items, list.length, colors, mono)) {
+    c.strokeStyle = color;
+    c.beginPath();
+    for (const { arc, fraction } of group) traceArc(c, arc, fraction);
+    c.stroke();
+  }
+}
+
+function traceArc(c: CanvasRenderingContext2D, arc: Arc, fraction: number): void {
+  // Canvas angles: π is the left end, 0 the right; y points down, so "above" runs π → 2π.
+  const forward = arc.from < arc.to;
+  const start = forward ? Math.PI : 0;
+  const sweep = Math.PI * fraction;
+  const clockwise = arc.above === forward;
+  c.moveTo(arc.from, 0);
+  c.arc(arc.center, 0, arc.radius, start, clockwise ? start + sweep : start - sweep, !clockwise);
 }
 
 function render(): void {
-  const style = getComputedStyle(document.documentElement);
-  const w = canvas.width;
-  const h = canvas.height;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-
-  // Fit the whole sequence, not just the visible part, so the view doesn't jump.
-  const box = extent(list);
-  const pad = 16 * (window.devicePixelRatio || 1);
-  const scale = Math.min((w - 2 * pad) / Math.max(box.width, 1), (h - 2 * pad) / Math.max(box.height, 1));
-  ctx.translate((w - box.width * scale) / 2, h / 2);
-  ctx.scale(scale, scale);
-
-  ctx.strokeStyle = style.getPropertyValue("--line").trim() || "#2563eb";
-  ctx.lineWidth = Math.max(1, window.devicePixelRatio || 1) / scale;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  for (const { arc, fraction } of visibleArcs(list, progress)) {
-    // Canvas angles: π is the left end, 0 the right; y points down, so "above" runs π → 2π.
-    const forward = arc.from < arc.to;
-    const start = forward ? Math.PI : 0;
-    const sweep = Math.PI * fraction;
-    const clockwise = arc.above === forward;
-    ctx.moveTo(arc.from, 0);
-    ctx.arc(arc.center, 0, arc.radius, start, clockwise ? start + sweep : start - sweep, !clockwise);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const view = currentView();
+  drawArcs(ctx, view, visibleArcs(list, progress), scheme(), lineColor(), Math.max(1, dpr()));
+  if (hovered) {
+    ctx.strokeStyle = fgColor();
+    ctx.lineWidth = (3 * dpr()) / view.scale;
+    ctx.beginPath();
+    traceArc(ctx, hovered, 1);
+    ctx.stroke();
   }
-  ctx.stroke();
+  updateStats();
+}
 
-  status.value = `${Math.floor(progress)} / ${list.length}`;
+let shownStat = -1;
+function updateStats(): void {
+  const done = Math.floor(progress);
+  status.value = `${done} / ${list.length}`;
+  if (done === shownStat) return;
+  shownStat = done;
+  const s = stats[Math.min(done, stats.length - 1)];
+  for (const key of Object.keys(statEls) as (keyof typeof statEls)[]) {
+    statEls[key].textContent = s[key].toLocaleString();
+  }
+}
+
+function resize(): void {
+  const { width, height } = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.round(width * dpr()));
+  canvas.height = Math.max(1, Math.round(height * dpr()));
+  render();
+}
+
+// ---- Playback and sound ------------------------------------------------------------------
+
+let audio: AudioContext | null = null;
+let soundOn = false;
+let lastNoted = 0;
+let lastNoteAt = 0;
+/** Cap on notes per second, so fast playback stays musical instead of a buzz. */
+const MIN_NOTE_GAP_MS = 60;
+
+function playNote(value: number): void {
+  if (!audio || audio.state !== "running") return;
+  const t = audio.currentTime;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = noteFrequency(value);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.18, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + 0.4);
 }
 
 function tick(now: number): void {
@@ -81,6 +206,15 @@ function tick(now: number): void {
   const elapsed = Math.min(100, Math.max(0, now - lastTime));
   progress = advance(progress, elapsed, Number(speedInput.value), list.length);
   lastTime = now;
+  const done = Math.floor(progress);
+  if (done > lastNoted) {
+    // Several arcs can finish in one frame at high speed: sound only the newest.
+    if (soundOn && now - lastNoteAt >= MIN_NOTE_GAP_MS) {
+      playNote(list[done - 1].to);
+      lastNoteAt = now;
+    }
+    lastNoted = done;
+  }
   render();
   if (progress >= list.length) setPlaying(false);
   else frame = requestAnimationFrame(tick);
@@ -92,16 +226,169 @@ function setPlaying(on: boolean): void {
   playBtn.setAttribute("aria-pressed", String(on));
   cancelAnimationFrame(frame);
   if (on) {
-    if (progress >= list.length) progress = 0;
+    if (progress >= list.length) {
+      progress = 0;
+      lastNoted = 0;
+    }
     lastTime = performance.now();
     frame = requestAnimationFrame(tick);
   }
 }
 
+function toggleSound(): void {
+  soundOn = !soundOn;
+  soundBtn.textContent = soundOn ? "Sound on" : "Sound off";
+  soundBtn.setAttribute("aria-pressed", String(soundOn));
+  if (soundOn) {
+    // Browsers only start audio from a user gesture, which this click is.
+    audio ??= new AudioContext();
+    void audio.resume();
+  } else {
+    void audio?.suspend();
+  }
+}
+
+// ---- Zoom, pan and hover -----------------------------------------------------------------
+
+const pointers = new Map<number, { x: number; y: number }>();
+let dragged = false;
+
+function localPx(e: { clientX: number; clientY: number }): { x: number; y: number } {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * dpr(), y: (e.clientY - r.top) * dpr() };
+}
+
+function setView(v: View): void {
+  const fit = fittedView(canvas.width, canvas.height);
+  // Allow zooming out to half the fitted size and in until one unit spans 200 CSS px.
+  const min = fit.scale / 2;
+  const max = Math.max(fit.scale * 8, 200 * dpr());
+  userView = zoomAt(v, 1, 0, 0, min, max);
+  hint.hidden = true;
+  // The arc under the pointer has moved; drop the stale highlight (render below redraws).
+  hovered = undefined;
+  tooltip.hidden = true;
+  render();
+}
+
+function zoomBy(factor: number, px: number, py: number): void {
+  const fit = fittedView(canvas.width, canvas.height);
+  setView(zoomAt(currentView(), factor, px, py, fit.scale / 2, Math.max(fit.scale * 8, 200 * dpr())));
+}
+
+function fit(): void {
+  userView = null;
+  render();
+}
+
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    const p = localPx(e);
+    const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomBy(Math.exp(-delta * 0.0015), p.x, p.y);
+  },
+  { passive: false },
+);
+
+canvas.addEventListener("pointerdown", (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, localPx(e));
+  dragged = false;
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  const p = localPx(e);
+  const prev = pointers.get(e.pointerId);
+  if (!prev) {
+    if (e.pointerType === "mouse") hover(e);
+    return;
+  }
+  if (pointers.size === 1) {
+    if (!dragged && Math.hypot(p.x - prev.x, p.y - prev.y) < 4 * dpr()) return;
+    dragged = true;
+    canvas.classList.add("dragging");
+    hideTooltip();
+    setView(panBy(currentView(), p.x - prev.x, p.y - prev.y));
+    pointers.set(e.pointerId, p);
+  } else if (pointers.size === 2) {
+    // Pinch: zoom by the change in finger spread, about their midpoint, and follow the midpoint.
+    const [a, b] = [...pointers.entries()].map(([id, q]) => (id === e.pointerId ? p : q));
+    const [pa, pb] = [...pointers.values()];
+    const factor = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, Math.hypot(pa.x - pb.x, pa.y - pb.y));
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const prevMid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+    dragged = true;
+    zoomBy(factor, mid.x, mid.y);
+    setView(panBy(currentView(), mid.x - prevMid.x, mid.y - prevMid.y));
+    pointers.set(e.pointerId, p);
+  }
+});
+
+function endPointer(e: PointerEvent): void {
+  const wasTap = pointers.size === 1 && !dragged;
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0) canvas.classList.remove("dragging");
+  // On touch there is no hover, so a tap shows the arc under the finger.
+  if (wasTap && e.pointerType !== "mouse") hover(e);
+}
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("pointerleave", (e) => {
+  if (e.pointerType === "mouse" && pointers.size === 0) hideTooltip();
+});
+canvas.addEventListener("dblclick", fit);
+
+function hover(e: PointerEvent): void {
+  const p = localPx(e);
+  const view = currentView();
+  const w = toWorld(view, p.x, p.y);
+  const drawn = list.slice(0, Math.floor(progress));
+  const arc = pickArc(drawn, w.x, w.y, (8 * dpr()) / view.scale);
+  if (arc === hovered) {
+    if (arc) placeTooltip(e);
+    return;
+  }
+  hovered = arc;
+  if (!arc) {
+    hideTooltip();
+    return;
+  }
+  const back = arc.to < arc.from;
+  tooltip.textContent = "";
+  const line1 = document.createElement("div");
+  line1.textContent = `a(${arc.step}) = ${arc.to.toLocaleString()}`;
+  const line2 = document.createElement("div");
+  line2.textContent = `${arc.from.toLocaleString()} → ${arc.to.toLocaleString()}: ${back ? "back" : "forward"} ${arc.step}`;
+  tooltip.append(line1, line2);
+  tooltip.hidden = false;
+  placeTooltip(e);
+  render();
+}
+
+function placeTooltip(e: { clientX: number; clientY: number }): void {
+  const r = stage.getBoundingClientRect();
+  const x = Math.min(e.clientX - r.left + 12, r.width - tooltip.offsetWidth - 8);
+  const y = e.clientY - r.top - tooltip.offsetHeight - 12;
+  tooltip.style.left = `${Math.max(8, x)}px`;
+  tooltip.style.top = `${y < 8 ? e.clientY - r.top + 16 : y}px`;
+}
+
+function hideTooltip(): void {
+  tooltip.hidden = true;
+  if (hovered) {
+    hovered = undefined;
+    render();
+  }
+}
+
+// ---- Exports and sharing -----------------------------------------------------------------
+
 // Inside a sandboxed host (the claude.ai artifact viewer) plain download links are inert;
 // the host offers a save API instead. Elsewhere `claude` is absent and we use a blob link.
 interface HostSaver {
-  save(req: { filename: string; data: string }): Promise<unknown>;
+  save(req: { filename: string; data: string | Blob }): Promise<unknown>;
 }
 let hostSaver: HostSaver | null = null;
 const host = (window as unknown as { claude?: { use?: (name: string) => Promise<unknown> } }).claude;
@@ -110,17 +397,14 @@ host?.use?.("downloads").then(
   () => {},
 );
 
-function download(): void {
-  const filename = `recaman-${terms}.svg`;
-  const svg = toSvg(terms, { stroke: "#2563eb", background: "#ffffff" });
+function save(filename: string, data: string | Blob, type: string, button: HTMLButtonElement): void {
   if (hostSaver) {
-    hostSaver.save({ filename, data: svg }).catch((err: { code?: string }) => {
-      if (err?.code !== "declined") downloadBtn.textContent = "Download unavailable here";
+    hostSaver.save({ filename, data }).catch((err: { code?: string }) => {
+      if (err?.code !== "declined") button.textContent = "Download unavailable here";
     });
     return;
   }
-  const blob = new Blob([svg], { type: "image/svg+xml" });
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(typeof data === "string" ? new Blob([data], { type }) : data);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
@@ -128,9 +412,59 @@ function download(): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+function downloadSvg(): void {
+  const svg = toSvg(terms, { color: scheme(), stroke: EXPORT_COLOR, background: "#ffffff" });
+  save(`recaman-${terms}.svg`, svg, "image/svg+xml", svgBtn);
+}
+
+function downloadPng(): void {
+  const width = Number(pngSize.value);
+  const box = extent(list);
+  const pad = Math.round(width * 0.02);
+  const height = Math.max(1, Math.round(((width - 2 * pad) * Math.max(box.height, 1)) / Math.max(box.width, 1) + 2 * pad));
+  const off = document.createElement("canvas");
+  off.width = width;
+  off.height = height;
+  const c = off.getContext("2d")!;
+  c.fillStyle = "#ffffff";
+  c.fillRect(0, 0, width, height);
+  const all = list.map((arc) => ({ arc, fraction: 1 }));
+  drawArcs(c, fitView(box, width, height, pad), all, scheme(), EXPORT_COLOR, Math.max(1, width / 1600));
+  off.toBlob((blob) => {
+    if (blob) save(`recaman-${terms}-${width}px.png`, blob, "image/png", pngBtn);
+  }, "image/png");
+}
+
+function shareLink(): string {
+  const query = encodeSettings({ terms, speed: Number(speedInput.value), color: scheme() });
+  return `${location.origin}${location.pathname}?${query}`;
+}
+
+function copyShareLink(): void {
+  const url = shareLink();
+  const showFallback = () => {
+    shareUrl.value = url;
+    shareUrl.hidden = false;
+    shareUrl.select();
+    shareBtn.textContent = "Copy this link";
+  };
+  try {
+    navigator.clipboard.writeText(url).then(() => {
+      shareUrl.hidden = true;
+      shareBtn.textContent = "Link copied";
+      setTimeout(() => (shareBtn.textContent = "Copy share link"), 2000);
+    }, showFallback);
+  } catch {
+    showFallback();
+  }
+}
+
+// ---- Wiring ------------------------------------------------------------------------------
+
 playBtn.addEventListener("click", () => setPlaying(!playing));
 restartBtn.addEventListener("click", () => {
   progress = 0;
+  lastNoted = 0;
   render();
   setPlaying(true);
 });
@@ -139,16 +473,33 @@ termsInput.addEventListener("change", () => {
   load(readTerms());
 });
 speedInput.addEventListener("input", () => (speedOut.value = `${speedInput.value} / s`));
-downloadBtn.addEventListener("click", download);
+colorSelect.addEventListener("change", () => {
+  legend.hidden = scheme() !== "direction";
+  render();
+});
+soundBtn.addEventListener("click", toggleSound);
+svgBtn.addEventListener("click", downloadSvg);
+pngBtn.addEventListener("click", downloadPng);
+shareBtn.addEventListener("click", copyShareLink);
+fitBtn.addEventListener("click", fit);
+
 document.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement)) {
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLButtonElement) return;
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+  if (e.code === "Space") {
     e.preventDefault();
     setPlaying(!playing);
-  }
+  } else if (e.key === "+" || e.key === "=") zoomBy(1.25, cx, cy);
+  else if (e.key === "-") zoomBy(0.8, cx, cy);
+  else if (e.key === "0") fit();
 });
+
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 new MutationObserver(render).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 new ResizeObserver(resize).observe(canvas);
 
-load(readTerms());
+legend.hidden = scheme() !== "direction";
+load(initial.terms);
 if (!reducedMotion) setPlaying(true);

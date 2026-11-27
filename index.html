@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Recamán's Sequence</title>
-    <meta name="description" content="Animated visualization of Recamán's sequence. Play, pause and download the drawing as SVG." />
+    <meta name="description" content="Animated visualization of Recamán's sequence: colour schemes, zoom, live stats, sound, share links, SVG and PNG export." />
     <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 9A3 3 0 0 1 7 9A4 4 0 0 0 15 9' fill='none' stroke='%232563eb' stroke-width='2'/%3E%3C/svg%3E" />
@@ -17,6 +17,8 @@
         --on-line: #ffffff;
         --panel: #ffffff;
         --border: #e2e8f0;
+        --forward: #3b82f6;
+        --backward: #f97316;
         color-scheme: light dark;
       }
       /* Dark tokens twice: once for the OS setting, once for an explicit data-theme="dark"
@@ -52,46 +54,77 @@
         color: var(--fg);
         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       }
-      header, footer { padding: 12px 16px; }
-      h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
-      header p, footer { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
-      main { position: relative; min-height: 0; }
-      canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      header { padding: 12px 16px 0; }
+      h1 { margin: 0; font-size: 1.15rem; font-weight: 600; text-wrap: balance; }
+      header p { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
+
+      main { position: relative; min-height: 0; overflow: hidden; }
+      canvas {
+        position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+        touch-action: none; cursor: grab;
+      }
+      canvas.dragging { cursor: grabbing; }
+
+      /* Stats: a compact card over the drawing's top-left corner. */
+      .stats {
+        position: absolute; top: 8px; left: 16px; z-index: 1;
+        background: color-mix(in srgb, var(--panel) 88%, transparent);
+        border: 1px solid var(--border); border-radius: 10px;
+        font-size: 0.8rem; max-width: calc(100% - 32px);
+      }
+      .stats summary {
+        cursor: pointer; padding: 6px 10px; font-weight: 600; color: var(--muted);
+        letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.72rem;
+      }
+      .stats dl {
+        display: grid; grid-template-columns: auto auto; gap: 2px 14px;
+        margin: 0; padding: 0 10px 8px;
+      }
+      .stats dt { color: var(--muted); }
+      .stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+      .legend { display: flex; gap: 12px; padding: 0 10px 8px; color: var(--muted); }
+      .legend span::before {
+        content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
+        margin-right: 6px; vertical-align: middle; background: var(--swatch);
+      }
+
+      .tooltip {
+        position: absolute; z-index: 2; pointer-events: none;
+        background: var(--fg); color: var(--bg);
+        padding: 6px 9px; border-radius: 6px; font-size: 0.8rem; line-height: 1.35;
+        font-variant-numeric: tabular-nums; white-space: nowrap;
+      }
+      .view-tools {
+        position: absolute; right: 16px; bottom: 10px; z-index: 1;
+        display: flex; gap: 6px; align-items: center;
+      }
+      .hint { color: var(--muted); font-size: 0.75rem; }
+
       .controls {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px 16px;
-        align-items: center;
+        display: flex; flex-direction: column; gap: 10px;
         padding: 12px 16px;
-        background: var(--panel);
-        border-top: 1px solid var(--border);
+        background: var(--panel); border-top: 1px solid var(--border);
       }
-      button {
-        font: inherit;
-        padding: 8px 14px;
-        min-width: 44px;
-        min-height: 44px;
-        border-radius: 8px;
-        border: 1px solid var(--border);
-        background: var(--bg);
-        color: var(--fg);
-        cursor: pointer;
+      .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+      button, select, input[type="number"], input[type="text"] {
+        font: inherit; min-height: 44px; border-radius: 8px;
+        border: 1px solid var(--border); background: var(--bg); color: var(--fg);
       }
+      button { padding: 8px 14px; min-width: 44px; cursor: pointer; }
+      button.small { min-height: 36px; padding: 4px 10px; font-size: 0.85rem; background: var(--panel); }
       button.primary { background: var(--line); border-color: var(--line); color: var(--on-line); min-width: 96px; }
-      button:focus-visible, input:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
-      label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-      input[type="number"] {
-        width: 6em;
-        font: inherit;
-        padding: 8px;
-        min-height: 44px;
-        border-radius: 8px;
-        border: 1px solid var(--border);
-        background: var(--bg);
-        color: var(--fg);
+      button[aria-pressed="true"]:not(.primary) { border-color: var(--line); color: var(--line); }
+      select { padding: 8px; }
+      input[type="number"] { width: 6em; padding: 8px; }
+      input[type="text"] { padding: 8px; width: min(100%, 28em); }
+      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+        outline: 2px solid var(--line); outline-offset: 2px;
       }
+      label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
       input[type="range"] { width: 120px; accent-color: var(--line); }
-      output { font-variant-numeric: tabular-nums; color: var(--fg); min-width: 7ch; }
+      output { font-variant-numeric: tabular-nums; color: var(--fg); min-width: 5ch; }
+      .spacer { flex: 1; }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
@@ -99,17 +132,57 @@
       <h1>Recamán's sequence</h1>
       <p>a(0) = 0; step back n if that lands on a new positive number, otherwise step forward n.</p>
     </header>
-    <main>
+    <main id="stage">
       <canvas id="canvas" role="img" aria-label="Arcs joining consecutive terms of Recamán's sequence"></canvas>
+      <details class="stats" id="stats" open>
+        <summary>Stats</summary>
+        <dl>
+          <dt>Arcs drawn</dt><dd><output id="status">0 / 119</output></dd>
+          <dt>Backward steps</dt><dd id="st-back">0</dd>
+          <dt>Forward steps</dt><dd id="st-fwd">0</dd>
+          <dt>Largest value</dt><dd id="st-largest">0</dd>
+          <dt>Smallest not reached</dt><dd id="st-missing">1</dd>
+          <dt>Repeated values</dt><dd id="st-repeats">0</dd>
+        </dl>
+        <div class="legend" id="legend">
+          <span style="--swatch: var(--forward)">Forward</span>
+          <span style="--swatch: var(--backward)">Backward</span>
+        </div>
+      </details>
+      <div class="tooltip" id="tooltip" hidden></div>
+      <div class="view-tools">
+        <span class="hint" id="hint">Scroll or pinch to zoom, drag to pan</span>
+        <button id="fit" class="small" type="button" title="Fit the whole drawing (0)">Fit view</button>
+      </div>
     </main>
-    <div>
-      <div class="controls">
+    <div class="controls">
+      <div class="row">
         <button id="play" class="primary" type="button" aria-pressed="false">Play</button>
         <button id="restart" type="button">Restart</button>
-        <label>Terms <input id="terms" type="number" min="2" max="10000" step="1" value="120" inputmode="numeric" /></label>
-        <label>Speed <input id="speed" type="range" min="1" max="200" value="20" aria-describedby="speed-out" /><output id="speed-out">20 / s</output></label>
-        <output id="status" aria-live="off">0 / 119</output>
+        <label>Terms <input id="terms" type="number" step="1" value="120" inputmode="numeric" /></label>
+        <label>Speed <input id="speed" type="range" value="20" aria-describedby="speed-out" /><output id="speed-out">20 / s</output></label>
+        <label>Colour
+          <select id="color">
+            <option value="direction">By direction</option>
+            <option value="gradient">Gradient</option>
+            <option value="mono">Single colour</option>
+          </select>
+        </label>
+        <button id="sound" type="button" aria-pressed="false">Sound off</button>
+      </div>
+      <div class="row">
         <button id="download" type="button">Download SVG</button>
+        <label>PNG
+          <select id="png-size" aria-label="PNG width">
+            <option value="1200">1200 px</option>
+            <option value="2400" selected>2400 px</option>
+            <option value="4800">4800 px</option>
+          </select>
+        </label>
+        <button id="download-png" type="button">Download PNG</button>
+        <span class="spacer"></span>
+        <button id="share" type="button">Copy share link</button>
+        <input id="share-url" type="text" readonly aria-label="Share link" hidden />
       </div>
     </div>
     <script type="module" src="/src/web/main.ts"></script>
