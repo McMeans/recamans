@@ -313,7 +313,8 @@ canvas.addEventListener(
     e.preventDefault();
     const p = localPx(e);
     const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    zoomBy(Math.exp(-delta * 0.0015), p.x, p.y);
+    // Clamp so a pathological delta can't underflow to 0 or overflow to Infinity.
+    zoomBy(Math.min(5, Math.max(0.2, Math.exp(-delta * 0.0015))), p.x, p.y);
   },
   { passive: false },
 );
@@ -373,8 +374,8 @@ function hover(e: PointerEvent): void {
   const p = localPx(e);
   const view = currentView();
   const w = toWorld(view, p.x, p.y);
-  const drawn = list.slice(0, Math.floor(progress));
-  const arc = pickArc(drawn, w.x, w.y, (8 * dpr()) / view.scale);
+  // Only arcs fully drawn so far can be picked; pass a count instead of copying the list.
+  const arc = pickArc(list, w.x, w.y, (8 * dpr()) / view.scale, Math.floor(progress));
   if (arc === hovered) {
     if (arc) placeTooltip(e);
     return;
@@ -497,6 +498,8 @@ playBtn.addEventListener("click", () => setPlaying(!playing));
 restartBtn.addEventListener("click", () => {
   progress = 0;
   lastNoted = 0;
+  // The hovered arc is no longer drawn; hideTooltip clears it (render below redraws).
+  hideTooltip();
   render();
   setPlaying(true);
 });
