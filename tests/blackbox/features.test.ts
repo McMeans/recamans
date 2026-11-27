@@ -116,15 +116,6 @@ describe("pickArc", () => {
     expect(pickArc([], 0, 0, 1)).toBeUndefined();
   });
 
-  it("considers only the first `count` arcs when given a count", () => {
-    // Arc 4's bottom is (4, 2); with only 3 arcs drawn it can't be picked.
-    expect(pickArc(list, 4, 2.05, 0.1, 4)?.step).toBe(4);
-    expect(pickArc(list, 4, 2.05, 0.1, 3)).toBeUndefined();
-    expect(pickArc(list, 4.5, -1.45, 0.1, 0)).toBeUndefined();
-    expect(pickArc(list, 4, 2.05, 0.1, 99)?.step).toBe(4); // larger than the list is fine
-    expect(pickArc(list, 4.5, -1.45, 0.1, -5)).toBeUndefined();
-  });
-
   it("prefers the later arc when two are equally close", () => {
     // Arcs 1 (0 → 1) and 2 (1 → 3) both end at 1.
     expect(pickArc(list.slice(0, 2), 1, 0, 0.01)?.step).toBe(2);

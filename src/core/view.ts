@@ -46,21 +46,12 @@ export function toWorld(view: View, px: number, py: number): { x: number; y: num
 
 /**
  * The arc drawn closest to world point (x, y), if any lies within `tolerance` world units.
- * Later arcs win ties, since they are drawn on top. Only the first `count` arcs are
- * considered (default: all), so callers can pick among those drawn so far without copying.
+ * Later arcs win ties, since they are drawn on top.
  */
-export function pickArc(
-  list: readonly Arc[],
-  x: number,
-  y: number,
-  tolerance: number,
-  count = list.length,
-): Arc | undefined {
+export function pickArc(list: readonly Arc[], x: number, y: number, tolerance: number): Arc | undefined {
   let best: Arc | undefined;
   let bestDist = tolerance;
-  const end = Math.min(list.length, Math.max(0, count));
-  for (let i = 0; i < end; i++) {
-    const arc = list[i];
+  for (const arc of list) {
     const onSide = arc.above ? y <= 0 : y >= 0;
     const dist = onSide
       ? Math.abs(Math.hypot(x - arc.center, y) - arc.radius)
