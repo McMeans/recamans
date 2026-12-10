@@ -101,6 +101,8 @@ let view: ViewMode = settings.view;
 let wanderSpeed = settings.speed;
 let goal: number | null = null;
 let scale: Scale | "off" = "off";
+/** True while the Learn guide placard is open. */
+let learning = false;
 
 let seq: number[] = [];
 let list: Arc[] = [];
@@ -1004,7 +1006,6 @@ const BEATS: { n: number; speed: number; goal?: number; end?: boolean; title: st
 ];
 $("learn-total").textContent = String(BEATS.length);
 
-let learning = false;
 let beat = 0;
 let beatSpeed = 6;
 let beforeLearn: { goal: number | null } = { goal: null };
