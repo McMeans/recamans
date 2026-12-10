@@ -12,8 +12,8 @@ import {
   groupByLook,
   linePoint,
   LOOK_NAMES,
+  lookColor,
   lookFor,
-  narrate,
   narrateLanding,
   orbitCurve,
   orbitPoint,
@@ -63,9 +63,9 @@ const shareBtn = $<HTMLButtonElement>("share-btn");
 const saveCard = $("save-card");
 const preview = $("preview");
 const previewCanvas = $<HTMLCanvasElement>("preview-canvas");
-const gapCard = $("gap-card");
-const gapBtn = $<HTMLButtonElement>("gap-btn");
-const sayLines = [$("say-1"), $("say-2"), $("say-3")];
+const statsCard = $("stats-card");
+const statsBtn = $<HTMLButtonElement>("stats-btn");
+const whisper = $("whisper");
 const tune = $("tune");
 const tuneBtn = $<HTMLButtonElement>("tune-btn");
 const looksEl = $("looks");
@@ -78,6 +78,7 @@ const speedOut = $<HTMLOutputElement>("speed-out");
 const learnPanel = $("learn");
 const playBtn = $<HTMLButtonElement>("play");
 const playIcon = $("play-icon");
+const playLabel = $("play-label");
 const prevBtn = $<HTMLButtonElement>("prev-step");
 const nextBtn = $<HTMLButtonElement>("next-step");
 const countEl = $("count");
@@ -88,7 +89,7 @@ const toastEl = $("toast");
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const dpr = () => Math.min(2, window.devicePixelRatio || 1);
-const narrow = () => window.innerWidth <= 520;
+const narrow = () => window.innerWidth <= 560;
 const fmt = formatNumber;
 
 // ---- State ---------------------------------------------------------------------------------
@@ -115,15 +116,12 @@ let camW: Spring = { value: 6, velocity: 0 };
 let camH: Spring = { value: 3, velocity: 0 };
 /** 0 = number line, 1 = orbit; animated between the two. */
 let morph = view === "orbit" ? 1 : 0;
-/** Extra margin (CSS px) the Learn panel takes on the left (desktop) or bottom (phone). */
-let panelLeft = 0;
-let panelBottom = 0;
 /** null = follow the drawing; set once the viewer zooms or pans. */
 let userView: View | null = null;
 let hovered: Arc | undefined;
 
 let theme: Theme = "light";
-let colors = { bg: "#f2f4f6", ink: "#0f1520", mut: "#566170", hl: "#ffe14d" };
+let colors = { bg: "#f0f1f3", ink: "#1a2029", mut: "#505968", hl: "#e5b83b" };
 function readTheme(): void {
   const s = getComputedStyle(document.documentElement);
   const get = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
@@ -152,14 +150,14 @@ function load(n: number, from = 0): void {
 
 // ---- Camera --------------------------------------------------------------------------------
 
-/** The drawing area in device pixels, clear of the top bar, the dock and the Learn panel. */
+/** The drawing area in device pixels, clear of the plaque, the dock and the Learn placard. */
 function area(): { l: number; t: number; w: number; h: number } {
   const d = dpr();
-  const learning = app.classList.contains("learning");
-  const top = (learning ? 16 : 70) * d;
-  const bottom = (learning ? 24 : narrow() ? 200 : 206) * d + panelBottom * d;
-  const left = (16 + panelLeft) * d;
-  const right = 16 * d;
+  const mob = narrow();
+  const top = (mob ? 88 : 96) * d;
+  const bottom = (learning ? (mob ? 236 : 226) : mob ? 116 : 112) * d;
+  const left = (mob ? 12 : 22) * d;
+  const right = left;
   return { l: left, t: top, w: Math.max(1, canvas.width - left - right), h: Math.max(1, canvas.height - top - bottom) };
 }
 
@@ -206,7 +204,8 @@ function traceArc(c: CanvasRenderingContext2D, arc: Arc, fraction: number, m: nu
 }
 
 /** Stroke `items` in `v`, one path per colour. `linePx` is the stroke width in device pixels. */
-function drawArcs(c: CanvasRenderingContext2D, v: View, items: readonly VisibleArc[], lk: Look, linePx: number, m: number, maxValue: number): void {
+function drawArcs(c: CanvasRenderingContext2D, v: View, items: readonly VisibleArc[], lk: Look, linePx: number, m: number, maxValue: number, alpha = 1): void {
+  c.globalAlpha = alpha;
   c.setTransform(v.scale, 0, 0, v.scale, v.tx, v.ty);
   c.lineWidth = linePx / v.scale;
   c.lineCap = "round";
@@ -218,9 +217,14 @@ function drawArcs(c: CanvasRenderingContext2D, v: View, items: readonly VisibleA
     for (const { arc, fraction } of group) traceArc(c, arc, fraction, m, maxValue, samples);
     c.stroke();
   }
+  c.globalAlpha = 1;
 }
 
-const lineWidthPx = () => Math.max(1, (progress < 2000 ? 1.8 : progress < 12000 ? 1.2 : 0.8) * dpr());
+/** Hairline strokes, finer on phones: the gallery look. */
+const lineWidthPx = () => Math.max(0.85 * dpr(), (progress < 2000 ? 1.85 : progress < 12000 ? 1.2 : 0.85) * (narrow() ? 0.68 : 1) * 0.78 * dpr());
+/** The newest arcs stay at full strength; everything older settles back to a faint trace. */
+const TAIL = 10;
+const HISTORY_ALPHA = 0.42;
 
 /**
  * Finished arcs are cached in an offscreen bitmap so long runs (up to 100,000 arcs) don't
@@ -247,18 +251,20 @@ function drawFrame(): void {
 
   let liveFrom = 0;
   const morphing = morph > 0 && morph < 1;
+  const bakeTo = Math.max(0, whole - TAIL);
+  const histPx = lineWidthPx() * 0.9;
   if (!morphing) {
     const same = baked && baked.key === key && baked.view.scale === v.scale && baked.view.tx === v.tx && baked.view.ty === v.ty;
-    if (!same && (!baked || baked.key !== key || whole < 4000 || !playing || now - baked.at > 250)) {
+    if ((!same && (!baked || baked.key !== key || whole < 4000 || !playing || now - baked.at > 250)) || (baked && bakeTo < baked.count)) {
       bake.width = canvas.width;
       bake.height = canvas.height;
       bakeCtx.setTransform(1, 0, 0, 1, 0, 0);
       bakeCtx.clearRect(0, 0, bake.width, bake.height);
-      drawArcs(bakeCtx, v, list.slice(0, whole).map((arc) => ({ arc, fraction: 1 })), lk, lineWidthPx(), morph, maxValue);
-      baked = { view: v, count: whole, key, at: now };
-    } else if (same && baked && whole - baked.count > 400) {
-      drawArcs(bakeCtx, v, list.slice(baked.count, whole).map((arc) => ({ arc, fraction: 1 })), lk, lineWidthPx(), morph, maxValue);
-      baked.count = whole;
+      drawArcs(bakeCtx, v, list.slice(0, bakeTo).map((arc) => ({ arc, fraction: 1 })), lk, histPx, morph, maxValue, HISTORY_ALPHA);
+      baked = { view: v, count: bakeTo, key, at: now };
+    } else if (same && baked && bakeTo - baked.count > (whole < 4000 ? 0 : 400)) {
+      drawArcs(bakeCtx, v, list.slice(baked.count, bakeTo).map((arc) => ({ arc, fraction: 1 })), lk, histPx, morph, maxValue, HISTORY_ALPHA);
+      baked.count = bakeTo;
     }
     if (baked) {
       const k = v.scale / baked.view.scale;
@@ -268,8 +274,27 @@ function drawFrame(): void {
     }
   }
   const live = visibleArcs(list, progress).slice(liveFrom);
-  drawArcs(ctx, v, live, lk, lineWidthPx(), morph, maxValue);
+  const older = live.filter((a) => a.arc.step <= bakeTo);
+  const recent = live.filter((a) => a.arc.step > bakeTo && a.fraction >= 1);
+  const growing = live.filter((a) => a.fraction < 1);
+  drawArcs(ctx, v, older, lk, histPx, morph, maxValue, HISTORY_ALPHA);
+  drawArcs(ctx, v, recent, lk, lineWidthPx() * 1.15, morph, maxValue);
+  drawArcs(ctx, v, growing, lk, lineWidthPx() * 1.35, morph, maxValue);
+  if (growing.length) drawTip(v, growing[0], lk, maxValue);
   drawOverlays(v);
+}
+
+/** A small dot at the pen's tip while an arc is being drawn. */
+function drawTip(v: View, { arc, fraction }: VisibleArc, lk: Look, maxValue: number): void {
+  const p = linePoint(arc, fraction);
+  const q = morph > 0 ? orbitPoint(arc, fraction, maxValue) : p;
+  const wx = p.x + (q.x - p.x) * morph;
+  const wy = p.y + (q.y - p.y) * morph;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = lookColor(arc, list.length, lk);
+  ctx.beginPath();
+  ctx.arc(wx * v.scale + v.tx, wy * v.scale + v.ty, 2.6 * dpr(), 0, 2 * Math.PI);
+  ctx.fill();
 }
 
 /** Number line ticks, the goal marker and the hovered arc: never part of a saved image. */
@@ -283,11 +308,11 @@ function drawOverlays(v: View): void {
     const raw = width / 7;
     const pow = 10 ** Math.floor(Math.log10(raw));
     const step = [1, 2, 5, 10].map((k) => k * pow).find((s) => s >= raw) ?? raw;
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.35;
     ctx.strokeStyle = colors.mut;
-    ctx.fillStyle = colors.mut;
+    ctx.fillStyle = theme === "dark" ? colors.ink : colors.mut;
     ctx.lineWidth = d;
-    ctx.font = `${9 * d}px "IBM Plex Mono", monospace`;
+    ctx.font = `${10 * d}px "Spline Sans Mono", "IBM Plex Mono", monospace`;
     ctx.textAlign = "center";
     ctx.beginPath();
     ctx.moveTo(x(0), v.ty);
@@ -297,7 +322,8 @@ function drawOverlays(v: View): void {
       ctx.lineTo(x(t), v.ty + 3 * d);
     }
     ctx.stroke();
-    for (let t = 0; t <= width; t += step) ctx.fillText(fmt(t), x(t), v.ty + 14 * d);
+    ctx.globalAlpha = 0.65;
+    for (let t = 0; t <= width; t += step) ctx.fillText(fmt(t), x(t), v.ty + 15 * d);
     ctx.globalAlpha = 1;
   }
   if (goal !== null && lineMode) {
@@ -315,7 +341,7 @@ function drawOverlays(v: View): void {
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = colors.ink;
-    ctx.font = `600 ${10.5 * d}px "IBM Plex Mono", monospace`;
+    ctx.font = `600 ${10.5 * d}px "Spline Sans Mono", "IBM Plex Mono", monospace`;
     ctx.textAlign = "center";
     ctx.fillText(`goal ${fmt(goal)}`, Math.min(Math.max(gx, 40 * d), canvas.width - 40 * d), v.ty - 13 * d);
   }
@@ -336,7 +362,7 @@ function drawOverlays(v: View): void {
       ctx.arc(x(w), v.ty, 4.5 * d, 0, 2 * Math.PI);
       ctx.fill();
     }
-    ctx.font = `600 ${10.5 * d}px "IBM Plex Mono", monospace`;
+    ctx.font = `600 ${10.5 * d}px "Spline Sans Mono", "IBM Plex Mono", monospace`;
     ctx.textAlign = "center";
     ctx.lineWidth = 3.5 * d;
     ctx.strokeStyle = colors.bg;
@@ -356,13 +382,58 @@ function drawOverlays(v: View): void {
 
 let saidKey = "";
 let saidAt = 0;
+/** Replace `el`'s content with text runs; `[text]` pairs become bold. */
+function setRuns(el: HTMLElement, runs: readonly (string | [string])[]): void {
+  el.replaceChildren(
+    ...runs.map((run) => {
+      if (typeof run === "string") return document.createTextNode(run);
+      const b = document.createElement("b");
+      b.textContent = run[0];
+      return b;
+    }),
+  );
+}
+
+/** One quiet line under the drawing: what the last step did, and why. */
+function updateWhisper(whole: number, done: boolean): void {
+  const sep = document.createElement("span");
+  sep.className = "sep";
+  sep.setAttribute("aria-hidden", "true");
+  const line = document.createElement("span");
+  let head: string;
+  if (goal !== null && done && !learning) {
+    const [, landed, after] = narrateLanding(goal, list.length, stats[list.length - 1].smallestMissing, stats[list.length].smallestMissing);
+    head = `Step ${fmt(list.length)}`;
+    setRuns(line, [`${landed} · ${after}`]);
+  } else if (whole === 0) {
+    head = "Step 0";
+    setRuns(line, ["starting at 0. Jump back if open, otherwise forward"]);
+  } else {
+    const e = explainStep(seq, whole);
+    head = `${!playing && !done ? "Paused · " : ""}Step ${fmt(e.step)}`;
+    if (e.direction === "back") setRuns(line, [`jumped back ${fmt(e.step)} from ${fmt(e.from)} to `, [fmt(e.to)]]);
+    else {
+      const why = e.reason === "visited" ? `${fmt(e.tried)} is already taken` : "can’t go below 1";
+      setRuns(line, [`${why}, so forward ${fmt(e.step)} from ${fmt(e.from)} to `, [fmt(e.to)]]);
+    }
+  }
+  const b = document.createElement("b");
+  b.textContent = head;
+  whisper.replaceChildren(b, sep, line);
+}
+
 function updateText(force = false): void {
   const whole = Math.floor(progress);
   const done = progress >= list.length;
+  const st = stats[Math.min(whole, stats.length - 1)];
   countEl.textContent = fmt(whole);
-  countOf.textContent = goal !== null ? `of ${fmt(list.length)}` : "steps";
-  gapEl.textContent = fmt(stats[Math.min(whole, stats.length - 1)].smallestMissing);
-  goalChip.style.setProperty("--pct", goal !== null ? `${((100 * progress) / list.length).toFixed(1)}%` : "0%");
+  countOf.textContent = goal !== null ? ` of ${fmt(list.length)}` : "";
+  gapEl.textContent = fmt(st.smallestMissing);
+  if (!statsCard.hidden) {
+    $("st-step").textContent = fmt(whole);
+    $("st-max").textContent = fmt(st.largest);
+    $("st-gap").textContent = fmt(st.smallestMissing);
+  }
   updateTransport();
 
   const key = `${whole}|${playing}|${done}|${scale}`;
@@ -370,18 +441,7 @@ function updateText(force = false): void {
   if (!force && (key === saidKey || (playing && now - saidAt < 120))) return;
   saidKey = key;
   saidAt = now;
-  let lines: [string, string, string];
-  if (goal !== null && done && !learning) {
-    lines = narrateLanding(goal, list.length, stats[list.length - 1].smallestMissing, stats[list.length].smallestMissing);
-  } else {
-    lines = narrate(whole > 0 ? explainStep(seq, whole) : undefined, !playing && whole > 0 && !done);
-  }
-  sayLines.forEach((el, i) => (el.textContent = lines[i]));
-  if (learning && !race) {
-    $("learn-step").textContent = fmt(whole);
-    $("learn-gap").textContent = fmt(stats[Math.min(whole, stats.length - 1)].smallestMissing);
-    paintStrip(progress);
-  }
+  updateWhisper(whole, done);
 }
 
 const ICONS = {
@@ -396,8 +456,10 @@ function updateTransport(): void {
   const icon = holding ? "ff" : done ? "replay" : playing ? "pause" : "play";
   if (icon !== shownIcon) {
     shownIcon = icon;
-    playIcon.innerHTML = `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">${ICONS[icon]}</svg>`;
+    playIcon.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">${ICONS[icon]}</svg>`;
   }
+  const label = holding ? "Fast" : done ? "Replay" : playing ? "Pause" : "Play";
+  playLabel.textContent = label;
   playBtn.setAttribute("aria-label", `${done ? "Replay" : playing ? "Pause" : "Play"}. Hold to fast-forward.`);
   prevBtn.disabled = progress <= 0;
   nextBtn.disabled = done;
@@ -440,7 +502,7 @@ function frame(now: number): void {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
 
-  const target = learning ? chapterSpeed : holding ? Math.max(160, list.length / 6) : goal !== null ? Math.max(wanderSpeed, list.length / 9) : wanderSpeed;
+  const target = learning ? beatSpeed : holding ? Math.max(160, list.length / 6) : goal !== null ? Math.max(wanderSpeed, list.length / 9) : wanderSpeed;
   speedNow = approach(speedNow, target, dt, holding ? 2 : 1.6);
   if (playing) {
     progress = advance(progress, dt * 1000, speedNow, list.length);
@@ -477,15 +539,10 @@ function frame(now: number): void {
   }
   const mTarget = view === "orbit" ? 1 : 0;
   morph = reducedMotion || Math.abs(morph - mTarget) < 0.002 ? mTarget : approach(morph, mTarget, dt, 5);
-  const pl = learning && !narrow() ? Math.min(380, window.innerWidth * 0.4) + 12 : 0;
-  const pb = learning && narrow() ? window.innerHeight * 0.56 - 24 : 0;
-  panelLeft = reducedMotion ? pl : approach(panelLeft, pl, dt, 6);
-  panelBottom = reducedMotion ? pb : approach(panelBottom, pb, dt, 6);
-  if (race) runRace(dt);
 
   // Redraw only when something visible changed: an idle page costs almost nothing.
   const v = currentView();
-  const sig = `${progress}|${v.scale}|${v.tx}|${v.ty}|${morph}|${hovered?.step}|${baked ? "b" : "-"}|${goal}|${look}|${theme}`;
+  const sig = `${learning}|${progress}|${v.scale}|${v.tx}|${v.ty}|${morph}|${hovered?.step}|${baked ? "b" : "-"}|${goal}|${look}|${theme}`;
   if (sig !== lastSig) {
     lastSig = sig;
     drawFrame();
@@ -570,7 +627,7 @@ const popovers: [HTMLElement, HTMLButtonElement][] = [
   [goalCard, goalChip],
   [saveCard, saveBtn],
   [tune, tuneBtn],
-  [gapCard, gapBtn],
+  [statsCard, statsBtn],
 ];
 function toggle(el: HTMLElement | null): void {
   for (const [p, b] of popovers) {
@@ -584,7 +641,16 @@ goalChip.addEventListener("click", () => {
   if (!goalCard.hidden) goalInput.focus();
 });
 tuneBtn.addEventListener("click", () => toggle(tune));
-gapBtn.addEventListener("click", () => toggle(gapCard));
+statsBtn.addEventListener("click", () => {
+  toggle(statsCard);
+  updateText(true);
+});
+for (const b of document.querySelectorAll(".close-pop")) b.addEventListener("click", () => toggle(null));
+$("watch-19").addEventListener("click", () => startGoal(19, firstVisit(19) ?? 99_734));
+$("restart-btn").addEventListener("click", () => {
+  restart();
+  toggle(null);
+});
 saveBtn.addEventListener("click", () => {
   toggle(saveCard);
   if (saveCard.hidden) return;
@@ -629,6 +695,8 @@ function checkGoal(): { value: number; step: number } | null {
 function startGoal(value: number, step: number): void {
   goal = value;
   goalValue.textContent = fmt(value);
+  goalValue.hidden = false;
+  goalChip.setAttribute("aria-label", `Stop at a number, now ${fmt(value)}`);
   load(Math.max(1, step));
   restart();
   toggle(null);
@@ -637,7 +705,8 @@ function startGoal(value: number, step: number): void {
 
 function wander(): void {
   goal = null;
-  goalValue.textContent = "—";
+  goalValue.hidden = true;
+  goalChip.setAttribute("aria-label", "Stop at a number");
   load(settings.terms);
   restart();
   toggle(null);
@@ -678,6 +747,7 @@ function lookButton(name: LookName, onPick: () => void): HTMLButtonElement {
   b.dataset.look = name;
   b.title = LOOK_LABELS[name];
   b.setAttribute("aria-label", LOOK_LABELS[name]);
+  b.append(document.createElement("i"));
   b.addEventListener("click", onPick);
   return b;
 }
@@ -687,14 +757,16 @@ function paintLookButtons(group: HTMLElement, selected: LookName, t: Theme): voi
     const name = b.dataset.look as LookName;
     b.setAttribute("aria-checked", String(name === selected));
     const lk = lookFor(name, t, custom);
-    b.style.background =
+    b.style.setProperty(
+      "--swatch",
       name === "custom"
         ? "conic-gradient(#ff3d3d, #ffd23d, #3ddc84, #3db8ff, #8a5cff, #ff3da8, #ff3d3d)"
         : lk.kind === "direction"
           ? `linear-gradient(135deg, ${lk.forward} 50%, ${lk.backward} 50%)`
           : lk.kind === "gradient"
             ? `linear-gradient(135deg, ${lk.stops.join(", ")})`
-            : lk.color;
+            : lk.color,
+    );
   }
 }
 for (const name of LOOK_NAMES) looksEl.append(lookButton(name, () => setLook(name)));
@@ -924,92 +996,32 @@ shareBtn.addEventListener("click", () => {
 
 // ---- Learn ---------------------------------------------------------------------------------
 
-const CHAPTERS = [
-  { n: 18, speed: 2.2, title: "A walker with one rule", text: "Start at 0. On step n, try to step back n. Step 1 would land on −1, which is not positive, so it goes forward to 1. Each hop is a half circle, alternating above and below the line." },
-  { n: 60, speed: 6, title: "Back if you can", text: "A backward step must land on a positive number the walk has not visited. If it cannot, the walker steps forward instead. Tap an arc to see which case it was." },
-  { n: 400, speed: 40, title: "The eye", text: "Around 300 steps, loops start nesting inside each other. The rule never mentions them." },
-  { n: 2000, speed: 260, title: "The crowd", text: "By 2,000 steps the walker has reached 7,038, yet it keeps turning back to fill gaps near the start." },
-  { n: 1000, speed: 0, race: true, title: "The number that hides", text: "Nobody has proved that every positive number appears. Watch the strip: 19 stays dark long after its neighbours light up. It first appears at step 99,734." },
-  { n: 60, speed: 6, end: true, title: "Your turn", text: "Pick any number and the walk runs until it lands there. Small numbers are quick. Try 19 if you have ten seconds." },
+const BEATS: { n: number; speed: number; goal?: number; end?: boolean; title: string; text: string }[] = [
+  { n: 12, speed: 2, title: "One simple rule", text: "Start at 0. On step n, try jumping back n. If that lands on a positive number not yet visited, take it. Otherwise jump forward n." },
+  { n: 160, speed: 20, title: "Loops appear on their own", text: "Nothing in the rule asks for spirals or symmetry, yet the alternating half circles nest into repeating eyes." },
+  { n: 320, speed: 36, goal: 19, title: "The number that hides", text: "Does every positive number eventually appear? Nobody has proved it. Even 19 stays unvisited until step 99,734." },
+  { n: 65, speed: 8, end: true, title: "Explore at your own pace", text: "Hover or tap any arc to inspect it, drag or scroll to zoom, or pick a target number and watch the walk race toward it." },
 ];
-$("learn-total").textContent = String(CHAPTERS.length);
+$("learn-total").textContent = String(BEATS.length);
 
 let learning = false;
-let chapter = 0;
-let chapterSpeed = 9;
-let race: { t: number; target: number } | null = null;
+let beat = 0;
+let beatSpeed = 6;
 let beforeLearn: { goal: number | null } = { goal: null };
 
-const strip = $("strip");
-for (let v = 1; v <= 40; v++) {
-  const cell = document.createElement("i");
-  cell.textContent = String(v);
-  strip.append(cell);
-}
-const cells = [...strip.children] as HTMLElement[];
-/** Smallest positive number not visited by step `t`, using the first-visit table. */
-function gapAt(t: number): number {
-  let m = 1;
-  for (;;) {
-    const s = m <= 100_000 ? firstVisit(m) : undefined;
-    if (s === undefined || s > t) return m;
-    m++;
-  }
-}
-let paintedAt = -1;
-function paintStrip(t: number): void {
-  const key = Math.floor(t);
-  if (key === paintedAt) return;
-  paintedAt = key;
-  const hole = gapAt(t);
-  cells.forEach((c, i) => {
-    if (c.classList.contains("found")) return;
-    const s = firstVisit(i + 1);
-    const lit = s !== undefined && s <= t;
-    c.classList.toggle("lit", lit);
-    c.classList.toggle("hole", !lit && i + 1 === hole);
-  });
-}
-
-function runRace(dt: number): void {
-  if (!race) return;
-  race.t += dt;
-  const u = Math.min(1, race.t / 3.2);
-  const e = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
-  const v = Math.round(race.target * e);
-  $("learn-step").textContent = fmt(v);
-  $("learn-gap").textContent = fmt(gapAt(v));
-  paintStrip(v);
-  if (u >= 1) {
-    cells[18].classList.remove("hole", "lit");
-    cells[18].classList.add("found");
-    $("learn-text").textContent = `a(${fmt(race.target)}) = 19. Found. Whether every number turns up eventually is still open.`;
-    race = null;
-  }
-}
-
-function showChapter(i: number): void {
-  chapter = Math.min(CHAPTERS.length - 1, Math.max(0, i));
-  const c = CHAPTERS[chapter];
-  $("learn-index").textContent = String(chapter + 1);
-  $("learn-title").textContent = c.title;
-  $("learn-text").textContent = c.text;
-  $<HTMLButtonElement>("learn-prev").disabled = chapter === 0;
-  $("learn-next").textContent = c.end ? "Set a goal" : "Next";
-  cells[18].classList.remove("found");
-  paintedAt = -1;
-  race = null;
-  goal = c.race ? 19 : null;
-  load(c.n);
-  if (c.race) {
-    progress = list.length;
-    playing = false;
-    race = { t: 0, target: firstVisit(19) ?? 99734 };
-  } else {
-    chapterSpeed = c.speed;
-    speedNow = c.speed;
-    playing = !reducedMotion;
-  }
+function showBeat(i: number): void {
+  beat = Math.min(BEATS.length - 1, Math.max(0, i));
+  const b = BEATS[beat];
+  $("learn-index").textContent = String(beat + 1);
+  $("learn-title").textContent = b.title;
+  $("learn-text").textContent = b.text;
+  $<HTMLButtonElement>("learn-prev").disabled = beat === 0;
+  $("learn-next").textContent = b.end ? "Pick a target" : "Next";
+  goal = b.goal ?? null;
+  beatSpeed = b.speed;
+  speedNow = b.speed;
+  load(b.n);
+  playing = !reducedMotion;
   updateText(true);
 }
 
@@ -1022,18 +1034,19 @@ function openLearn(): void {
   learnBtn.setAttribute("aria-expanded", "true");
   saveBtn.disabled = true;
   shareBtn.disabled = true;
-  showChapter(0);
+  goalChip.disabled = true;
+  showBeat(0);
   $("learn-close").focus();
 }
 
 function closeLearn(toGoal = false): void {
   learning = false;
-  race = null;
   app.classList.remove("learning");
   learnPanel.hidden = true;
   learnBtn.setAttribute("aria-expanded", "false");
   saveBtn.disabled = false;
   shareBtn.disabled = false;
+  goalChip.disabled = false;
   const g = beforeLearn.goal;
   if (g !== null) startGoal(g, firstVisit(g) ?? 1);
   else wander();
@@ -1047,8 +1060,9 @@ function closeLearn(toGoal = false): void {
 
 learnBtn.addEventListener("click", () => (learning ? closeLearn() : openLearn()));
 $("learn-close").addEventListener("click", () => closeLearn());
-$("learn-prev").addEventListener("click", () => showChapter(chapter - 1));
-$("learn-next").addEventListener("click", () => (CHAPTERS[chapter].end ? closeLearn(true) : showChapter(chapter + 1)));
+$("learn-prev").addEventListener("click", () => showBeat(beat - 1));
+$("learn-next").addEventListener("click", () => (BEATS[beat].end ? closeLearn(true) : showBeat(beat + 1)));
+$("learn-replay").addEventListener("click", () => showBeat(beat));
 
 // ---- Zoom, pan and hover -------------------------------------------------------------------
 
