@@ -247,14 +247,17 @@
       }
       .toast.on { opacity: 1; }
 
-      /* Keep centered bottom content clear of the maker's mark in the corner. */
-      @media (min-width: 561px) {
+      /* Wide screens: keep centered bottom content clear of the maker's mark in the corner.
+         Narrower: the gutter would squeeze the step pill, so the mark signs the Info card instead. */
+      @media (min-width: 721px) {
         .bottom { padding-inline: 72px; }
+      }
+      @media (max-width: 720px) {
+        .sig { display: none; }
+        .card-sig { display: flex; }
       }
 
       @media (max-width: 560px) {
-        .sig { display: none; }
-        .card-sig { display: flex; }
         .long { display: none; }
         .short { display: block; }
         .plaque { top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); gap: 6px; }
