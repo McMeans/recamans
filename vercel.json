@@ -5,6 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/recamans", "destination": "/index.html" },
+    { "source": "/recamans/", "destination": "/index.html" },
     { "source": "/recamans/:path*", "destination": "/:path*" }
   ],
   "redirects": [
