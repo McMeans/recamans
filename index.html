@@ -131,6 +131,23 @@
       #play { touch-action: none; user-select: none; -webkit-user-select: none; min-width: 104px; transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1); }
       #play.down { transform: scale(0.95); }
 
+      /* ---- Maker's mark: bottom-left, level with the dock ----------------------------------- */
+      .sig {
+        position: absolute; z-index: 4; left: calc(16px + env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom));
+        height: 44px; padding: 0 12px; display: inline-flex; align-items: center; background: var(--surf);
+        border: 1px solid var(--border-hair); border-radius: 999px; box-shadow: var(--shadow); color: var(--mut);
+      }
+      .sig lm-mark { width: 32px; }
+      lm-mark { display: inline-block; line-height: 0; }
+      /* On phones the corner mark gives way to the dock; it signs the Info card instead. */
+      .card-sig { display: none; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--border-hair); color: var(--mut); }
+      .card-sig lm-mark { width: 28px; margin-top: 8px; }
+      lm-mark a { display: block; color: inherit; border-radius: 4px; transition: color 0.2s; }
+      lm-mark a:hover, lm-mark a:focus-visible { color: var(--ink); }
+      lm-mark a:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
+      lm-mark svg { display: block; width: 100%; height: auto; overflow: visible; }
+      lm-mark path { fill: none; stroke: currentColor; stroke-width: 21.5; stroke-linecap: butt; stroke-linejoin: round; }
+
       /* ---- Popovers ------------------------------------------------------------------------ */
       .card {
         position: absolute; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
@@ -217,7 +234,7 @@
       .learn p { margin: 0; font: var(--fs-md)/1.5 var(--math-serif); color: var(--mut); }
       .learn-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
       .learn-nav { display: inline-flex; align-items: center; gap: 6px; }
-      .learning .bottom, .learning .card, .learning .sheet { display: none !important; }
+      .learning .bottom, .learning .card, .learning .sheet, .learning .sig { display: none !important; }
 
       .tip {
         position: absolute; z-index: 9; pointer-events: none; background: var(--ink); color: var(--bg); padding: 6px 10px; border-radius: 6px;
@@ -230,7 +247,15 @@
       }
       .toast.on { opacity: 1; }
 
+      /* Keep centered bottom content clear of the maker's mark in the corner. */
+      @media (min-width: 561px) {
+        .bottom { padding-inline: 72px; }
+        .learn { left: 88px; right: 88px; }
+      }
+
       @media (max-width: 560px) {
+        .sig { display: none; }
+        .card-sig { display: flex; }
         .long { display: none; }
         .short { display: block; }
         .plaque { top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); gap: 6px; }
@@ -286,6 +311,7 @@
         </div>
       </header>
 
+      <div class="sig"><lm-mark></lm-mark></div>
       <div class="bottom">
         <div class="whisper" id="whisper" aria-live="off"></div>
         <div class="dock-row">
@@ -372,6 +398,7 @@
             <button id="restart-btn" class="link" type="button">Restart walk</button>
           </div>
         </div>
+        <div class="card-sig"><lm-mark></lm-mark></div>
       </section>
 
       <section id="tune" class="sheet" aria-labelledby="tune-q" hidden>
@@ -414,5 +441,6 @@
       <div id="toast" class="toast" role="status"></div>
     </main>
     <script type="module" src="/src/web/main.ts"></script>
+    <script src="/lm-mark.js" defer></script>
   </body>
 </html>
