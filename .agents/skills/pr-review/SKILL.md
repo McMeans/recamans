@@ -21,11 +21,11 @@ Rank by severity. Only report things you can point at a line for.
 - Performance: anything quadratic that should be linear (use a Set for visited values).
 - No `Math.random()` in core.
 
-**Tests (from CLAUDE.md)**
+**Tests (from AGENTS.md)**
 - New or changed public behavior in `src/core` without a test in `tests/blackbox`: flag it.
 - A black-box test importing anything but `@/core`, mocking internals, or asserting on private state: flag it.
 - Something exported only so a test could reach it: flag it.
-- Run `.claude/skills/coverage-gate/gate.sh` and include the result.
+- Run `scripts/coverage-gate.sh` and include the result.
 
 ## 3. Output
 
